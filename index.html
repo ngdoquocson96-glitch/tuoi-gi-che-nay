@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#00783E">
+<title>Tuổi Gì Chè Nấy – HAMICHEE Tết Đinh Mùi 2027</title>
+<meta name="description" content="Xin quẻ đầu năm cùng Chồng Đác, nhận Ly Chè Bản Mệnh từ Vợ Chè, đánh bay Chúa Tể Chất Bảo Quản.">
+<meta property="og:title" content="Tuổi Gì Chè Nấy – Xin quẻ Tết cùng HAMICHEE">
+<meta property="og:description" content="Xin quẻ đầu năm theo tuổi, nhận Ly Chè Bản Mệnh và đánh bay Chúa Tể Chất Bảo Quản!">
+<meta property="og:image" content="https://ngdoquocson96-glitch.github.io/tuoi-gi-che-nay/cover.jpg">
+<meta property="og:url" content="https://ngdoquocson96-glitch.github.io/tuoi-gi-che-nay/">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="./icon.svg">
+<link rel="stylesheet" href="./fonts.css">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<canvas id="game" aria-label="Sân khấu 3D Tết"></canvas>
+<div id="flash"></div>
+<div id="ui">
+  <div id="topbar">
+    <div id="brand"><img src="./logo-icon.webp" alt="">HAMICHEE</div>
+    <button id="mute" class="icon" aria-label="Bật/tắt âm thanh">🔊</button>
+  </div>
+
+  <section id="s-loading" class="screen show">
+    <div class="loader"><div class="ring"></div><p id="load-text">Ông đồ đang mài mực…</p></div>
+  </section>
+
+  <section id="s-title" class="screen">
+    <div class="title-wrap">
+      <img class="title-logo" src="./logo.webp" alt="HAMICHEE">
+      <p class="eyebrow" id="title-eyebrow">Tết Đinh Mùi 2027</p>
+      <h1 class="logo"><span>Tuổi Gì</span><span>Chè Nấy</span></h1>
+      <p class="story" id="story"></p>
+    </div>
+    <div class="bottom">
+      <button id="btn-start" class="btn gold big">🧧 Xin quẻ đầu năm</button>
+      <button id="btn-book" class="btn ghost small">📜 Sổ quẻ của tôi</button>
+      <p class="fine" id="fine-title"></p>
+    </div>
+  </section>
+
+  <section id="s-form" class="screen">
+    <div class="panel">
+      <h2>Ông đồ hỏi danh tính</h2>
+      <label class="lbl" for="in-name" id="lbl-name">Tên của bạn</label>
+      <input id="in-name" maxlength="24" autocomplete="nickname" placeholder="Gõ tên bạn vào đây">
+      <label class="lbl" for="in-year" id="lbl-year">Năm sinh</label>
+      <select id="in-year"></select>
+      <label class="check"><input type="checkbox" id="in-early"> Mình sinh tháng 1–2 dương lịch, trước Tết năm đó</label>
+      <div id="zodiac-preview" class="zodiac"></div>
+      <p class="err" id="form-err"></p>
+      <button id="btn-form" class="btn gold">Tiếp tục ➜</button>
+      <button class="btn ghost small back" data-back="title">Quay lại</button>
+    </div>
+  </section>
+
+  <section id="s-topic" class="screen">
+    <div class="panel">
+      <h2 id="topic-title">Hôm nay bạn muốn xin quẻ gì?</h2>
+      <div id="topics" class="topics"></div>
+      <button class="btn ghost small back" data-back="form">Quay lại</button>
+    </div>
+  </section>
+
+  <section id="s-pray" class="screen">
+    <div class="bottom">
+      <p class="hint" id="pray-hint">Giữ nút để thành tâm, đèn lồng sẽ sáng dần</p>
+      <button class="btn ghost small back" data-back="topic">Đổi chủ đề</button>
+    <button id="btn-pray" class="hold"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" class="track"/><circle cx="50" cy="50" r="44" class="bar" id="pray-bar"/></svg><span>🙏<br>Giữ để<br>thành tâm</span></button>
+    </div>
+  </section>
+
+  <section id="s-shake" class="screen">
+    <div class="shake-top"><p class="hint big" id="shake-hint">Lắc mạnh lên!</p>
+      <div class="meter"><div id="shake-bar"></div></div>
+      <p class="hint small">Lắc điện thoại, hoặc chạm liên tục vào ống xăm</p></div>
+    <div id="shake-zone" aria-label="Chạm liên tục để lắc ống xăm"></div>
+  </section>
+
+  <section id="s-reveal" class="screen">
+    <div class="scroll" id="scroll">
+      <div class="scroll-in">
+        <div class="que-head"><span id="que-num">Quẻ số 01</span><span id="que-muc" class="muc">Đại Cát</span></div>
+        <div class="chu-row"><img id="que-giap" class="que-giap" alt=""><div class="chu" id="que-chu">Lộc</div></div>
+        <p class="who" id="que-who"></p>
+        <div class="tho" id="que-tho"></div>
+        <div class="sep"></div>
+        <p class="giai" id="que-giai"></p>
+        <div class="mui"><small>Mùi năm nay của bạn</small><b id="que-mui"></b><p id="que-muicau"></p></div>
+      </div>
+    </div>
+    <div class="bottom row">
+      <button id="btn-ly" class="btn gold">🍧 Nhận Ly Chè Bản Mệnh</button>
+    </div>
+  </section>
+
+  <section id="s-ly" class="screen">
+    <div class="panel ly-panel">
+      <p class="eyebrow" id="ly-menh">Mệnh Kim · Sa Trung Kim</p>
+      <h2 id="ly-ten">Ly Kim Đác Bạch</h2>
+      <div class="ly-img"><img id="ly-img" alt=""></div>
+      <p class="topping" id="ly-topping"></p>
+      <p class="say" id="ly-voi"></p>
+      <p class="chuc" id="ly-chuc"></p>
+      <p class="fine">Đưa thẻ quẻ cho thu ngân HAMICHEE để gọi đúng ly này nhé.</p>
+      <button id="btn-attack" class="btn red">⚔️ Đánh Chúa Tể!</button>
+    </div>
+  </section>
+
+  <section id="s-attack" class="screen">
+    <div class="boss-ui">
+      <p class="boss-name">Chúa Tể Chất Bảo Quản</p>
+      <div class="hp"><div id="hp-bar"></div><span id="hp-text">100%</span></div>
+      <div class="atk-time"><div id="atk-timer"></div></div>
+      <p class="boss-say" id="boss-say"></p>
+    </div>
+    <div class="bottom"><p class="hint" id="attack-hint">Kéo ná xuống rồi thả để bắn hạt đác!</p><p class="combo" id="combo"></p></div>
+    <div id="attack-zone" aria-label="Chạm để tấn công"></div>
+    <div id="hh-bubble" class="hh-bubble"><small id="hhb-q"></small><b id="hhb-a"></b></div>
+    <div id="atk-count" class="atk-count"></div>
+    <div id="atk-end" class="atk-end"><p id="atk-end-title">HẾT GIỜ!</p><b id="atk-end-num">-0 HP</b><small id="atk-end-sub"></small></div>
+  </section>
+
+  <section id="s-hub" class="screen">
+    <div class="panel hub">
+      <h2 id="hub-title">Quẻ đã vào túi!</h2>
+      <p class="sub" id="hub-sub"></p>
+      <div class="hohang"><b>🧧 Câu đáp họ hàng bỏ túi</b><p class="hh-q" id="hh-q"></p><p class="hh-a" id="hh-a"></p>
+        <div class="hh-row"><button id="hh-next" class="mini">🔁 Câu khác</button><button id="hh-copy" class="mini">📋 Copy gửi nhóm nhà</button></div></div>
+      <div class="grid2">
+        <button id="btn-card" class="btn gold">📸 Khoe quẻ</button>
+        <button id="btn-cam" class="btn gold">🎥 Ly chè có nhân vật</button>
+        <button id="btn-ss" class="btn red">💞 Rủ bạn xem hợp vị</button>
+        <button id="btn-review" class="btn ghost">📜 Xem lại quẻ</button>
+      </div>
+      <button id="btn-again" class="btn ghost small">🧧 Xin quẻ cho người khác</button>
+      <p class="fine" id="hub-fine"></p>
+    </div>
+  </section>
+
+  <section id="s-book" class="screen">
+    <div class="panel">
+      <h2>Sổ quẻ của tôi</h2>
+      <div id="book-list" class="book"></div>
+      <button class="btn ghost small back" data-back="title">Quay lại</button>
+    </div>
+  </section>
+
+  <section id="s-ss" class="screen">
+    <div class="panel">
+      <p class="eyebrow">Quẻ Song Sinh</p>
+      <h2 id="ss-title">Xem hai tuổi hợp vị bao nhiêu</h2>
+      <p class="sub" id="ss-sub"></p>
+      <label class="lbl" for="ss-name">Tên bạn kia</label>
+      <input id="ss-name" maxlength="24" placeholder="Tên đứa bạn / người ấy">
+      <label class="lbl" for="ss-year">Năm sinh bạn kia</label>
+      <select id="ss-year"></select>
+      <label class="check"><input type="checkbox" id="ss-early"> Bạn kia sinh tháng 1–2 dương lịch, trước Tết năm đó</label>
+      <button id="btn-ss-go" class="btn gold">💞 Xem độ hợp vị</button>
+      <button id="btn-ss-link" class="btn red">🔗 Gửi link cho bạn tự nhập</button>
+      <button class="btn ghost small back" data-back="hub">Quay lại</button>
+    </div>
+  </section>
+
+  <section id="s-ssres" class="screen">
+    <div class="panel">
+      <p class="eyebrow" id="ssr-kind">Quẻ Song Sinh</p>
+      <h2 id="ssr-names"></h2>
+      <div class="score"><span id="ssr-score">0</span><small>% hợp vị</small></div>
+      <p class="giai" id="ssr-text"></p>
+      <div class="pair"><img id="ssr-ly1" alt=""><span>+</span><img id="ssr-ly2" alt=""></div>
+      <p class="sub" id="ssr-ly"></p>
+      <button id="btn-ss-share" class="btn gold">📣 Khoe độ hợp vị</button>
+      <button id="btn-ss-mine" class="btn ghost small">🧧 Tự xin quẻ của mình</button>
+      <button class="btn ghost small back" data-back="hub">Quay lại</button>
+    </div>
+  </section>
+
+  <section id="s-cam" class="screen cam">
+    <video id="cam-video" playsinline muted autoplay></video>
+    <div id="cam-stage"><img id="cam-cd" alt="" crossorigin="anonymous"><img id="cam-vc" alt="" crossorigin="anonymous"></div>
+    <p class="cam-hint">Chĩa camera vào ly chè của bạn ✨</p>
+    <div class="cam-bar">
+      <button id="cam-close" class="btn ghost small">✕ Đóng</button>
+      <button id="cam-shot" class="shutter" aria-label="Chụp ảnh"></button>
+      <button id="cam-rec" class="btn red small">⏺ Quay 6s</button>
+    </div>
+  </section>
+
+  <section id="s-share" class="screen">
+    <div class="panel share">
+      <img id="share-img" alt="Ảnh khoe">
+      <video id="share-vid" playsinline controls loop></video>
+      <div class="row2">
+        <button id="share-go" class="btn gold">📣 Chia sẻ</button>
+        <button id="share-save" class="btn ghost">⬇ Lưu</button>
+      </div>
+      <button class="btn ghost small back" data-back="hub">Quay lại</button>
+    </div>
+  </section>
+</div>
+<div id="toast"></div>
+<script type="module" src="./client.js"></script>
+</body></html>
