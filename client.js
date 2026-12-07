@@ -8,6 +8,7 @@ import * as L from './logic.js';
 import { createPour } from './pour3d.js';
 import { createPost } from './post.js';
 import { makeLantern3D, makeMaiBranch, makeFallingMai } from './props3d.js';
+import { upgradeToon } from './glbtoon.js';
 import { makeChongDac, makeVoChe, makeChuaTe, makeTube, makeSlingshot, makeSeed, makeShards } from './chars3d.js';
 import C from './content.js';
 
@@ -275,6 +276,12 @@ function buildScene() {
   addToon('cd', makeChongDac(), 0.6);
   addToon('vc', makeVoChe(), 0.5);
   addToon('boss', makeChuaTe(), -0.6);
+  // model AI 3D (Hunyuan3D-2) thay cho bản dựng khối khi tải xong; lỗi thì giữ bản cũ
+  if (!/[?&]classic/.test(location.search)) {
+    const RIM = ['#ffc890', 0.12];
+    upgradeToon(actors.cd.userData.toon, './chong-dac.glb?v=1', { rim: RIM, decal: { cx: 0, cy: 0.41, w: 0.24, h: 0.13, lines: ['VỊ NHÀ', 'MÁT LÀNH'] } }).catch(e => console.warn('glb cd', e));
+    upgradeToon(actors.vc.userData.toon, './vo-che.glb?v=1', { rim: RIM, neck: 0.53, armX: 0.265, armBot: 0.47, armTop: 0.95, sh: 0.52, armK: 0.3 }).catch(e => console.warn('glb vc', e));
+  }
   const tb = makeTube(); addToon('tube', prop(tb.root, dt => tb.update(dt, stage.t, stage.shakeEnergy)), 1.2);
   sling = makeSlingshot(); addToon('sling', prop(sling.root, dt => sling.update(dt)), 3);
   shards = makeShards(scene); pour = createPour(scene); wirePour();
