@@ -3,7 +3,20 @@
 import * as THREE from './three.module.min.js';
 
 const lerp = (a, b, t) => a + (b - a) * t;
-const vinyl = (color, o = {}) => new THREE.MeshPhysicalMaterial({ color, roughness: 0.38, clearcoat: 0.9, clearcoatRoughness: 0.18, sheen: 0.4, sheenRoughness: 0.5, sheenColor: new THREE.Color('#ffffff'), ...o });
+// ánh sáng viền ấm kiểu phim hoạt hình (fresnel cộng vào emissive)
+const RIM = new THREE.Color('#ffc890').multiplyScalar(0.2);
+function rimLight(m) {
+  m.onBeforeCompile = sh => { sh.uniforms.rimCol = { value: RIM }; sh.fragmentShader = 'uniform vec3 rimCol;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += rimCol * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);'); };
+  m.customProgramCacheKey = () => 'rim1'; return m;
+}
+const vinyl = (color, o = {}) => rimLight(new THREE.MeshPhysicalMaterial({ color, roughness: 0.38, clearcoat: 0.9, clearcoatRoughness: 0.18, sheen: 0.4, sheenRoughness: 0.5, sheenColor: new THREE.Color('#ffffff'), ...o }));
+const OUTLINE = new THREE.MeshBasicMaterial({ color: '#2a0c0e', side: THREE.BackSide });
+function outline(m, k = 0.035, ky = k) { const o = new THREE.Mesh(m.geometry, OUTLINE); o.scale.set(1 + k, 1 + ky, 1 + k); o.raycast = () => {}; m.add(o); return m; }
+let SHADOW_TEX = null;
+function footShadow(r, op = 0.5) {
+  if (!SHADOW_TEX) { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(20,4,6,1)'); gr.addColorStop(0.55, 'rgba(20,4,6,0.55)'); gr.addColorStop(1, 'rgba(20,4,6,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); SHADOW_TEX = new THREE.CanvasTexture(c); }
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(r * 2, r * 2), new THREE.MeshBasicMaterial({ map: SHADOW_TEX, transparent: true, opacity: op, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.position.y = 0.004; m.renderOrder = -1; return m;
+}
 const matte = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.75, ...o });
 const SPH = new THREE.SphereGeometry(1, 28, 20);
 function mesh(geo, mat, x = 0, y = 0, z = 0, sx = 1, sy = sx, sz = sx) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); return m; }
@@ -163,22 +176,22 @@ function smile(w, h, lip = '#7a1a22') { // miệng cười há: nửa đĩa + l�
 function blush(r) { return ball(new THREE.MeshStandardMaterial({ color: '#ff8fa0', roughness: 0.8, transparent: true, opacity: 0.55, depthWrite: false }), r, 0, 0, 0, 1.3, 0.75, 0.25); }
 function hand(mat, r) { const h = new THREE.Group(); h.add(ball(mat, r, 0, 0, 0, 1, 1.05, 0.85)); h.add(ball(mat, r * 0.45, r * 0.75, r * 0.35, r * 0.25, 0.9, 1.2, 0.8)); return h; }
 function sleeve(arm, len, r, cuffY) {
-  const s = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 6, 16), vinyl('#ffffff', { map: aoTex(), roughness: 0.45, clearcoat: 0.5 })); s.position.y = -len / 2 - r * 0.2; arm.add(s);
+  const s = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 6, 16), vinyl('#ffffff', { map: aoTex(), bumpMap: aoTex(), bumpScale: 2.2, roughness: 0.45, clearcoat: 0.5 })); s.position.y = -len / 2 - r * 0.2; arm.add(s);
   const cuff = new THREE.Mesh(new THREE.TorusGeometry(r * 1.02, r * 0.26, 8, 20), new THREE.MeshStandardMaterial({ color: '#f2b93b', metalness: 0.7, roughness: 0.3 })); cuff.rotation.x = Math.PI / 2; cuff.position.y = cuffY; arm.add(cuff);
 }
 const goldTrim = () => new THREE.MeshStandardMaterial({ color: '#f2b93b', metalness: 0.75, roughness: 0.28, emissive: '#3a2200', emissiveIntensity: 0.3 });
 
 // ------------------------------------------------------------------ Chồng Đác (hạt đác: đầu trắng ngọc, khăn đóng, áo dài đỏ, tạp dề xanh)
 export function makeChongDac() {
-  const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
-  const pearl = new THREE.MeshPhysicalMaterial({ color: '#fff4ec', roughness: 0.26, clearcoat: 1, clearcoatRoughness: 0.12, sheen: 1, sheenRoughness: 0.4, sheenColor: new THREE.Color('#ffd2c8'), emissive: '#40201a', emissiveIntensity: 0.07 });
-  const ao = vinyl('#ffffff', { map: aoTex(), roughness: 0.45, clearcoat: 0.5 }), pants = vinyl('#3a2622', { roughness: 0.6, clearcoat: 0.2 }), shoe = vinyl('#7a4628', { roughness: 0.35 }), black = vinyl('#1c1716', { roughness: 0.42 }), hair = vinyl('#4a2c1c', { roughness: 0.42 });
+  const root = new THREE.Group(), body = new THREE.Group(); root.add(body); root.add(footShadow(0.3, 0.55));
+  const pearl = new THREE.MeshPhysicalMaterial({ color: '#fff4ec', roughness: 0.26, clearcoat: 1, clearcoatRoughness: 0.12, sheen: 1, sheenRoughness: 0.4, sheenColor: new THREE.Color('#ffd2c8'), emissive: '#40201a', emissiveIntensity: 0.0 });
+  const ao = vinyl('#ffffff', { map: aoTex(), bumpMap: aoTex(), bumpScale: 2.2, roughness: 0.45, clearcoat: 0.5 }), pants = vinyl('#3a2622', { roughness: 0.6, clearcoat: 0.2 }), shoe = vinyl('#7a4628', { roughness: 0.35 }), black = vinyl('#1c1716', { roughness: 0.42 }), hair = vinyl('#4a2c1c', { roughness: 0.42 });
   // chân
   const legL = limb(body, -0.08, 0.17, 0), legR = limb(body, 0.08, 0.17, 0);
   for (const lg of [legL, legR]) { const th = cap(0.05, 0.06, pants); th.position.y = -0.06; lg.add(th); lg.add(ball(shoe, 0.068, 0, -0.14, 0.028, 1, 0.62, 1.5)); lg.add(mesh(new THREE.CylinderGeometry(0.06, 0.066, 0.02, 16), vinyl('#4a2a18'), 0, -0.175, 0.03, 1, 1, 1.45)); }
   // áo dài (tiện tròn) + gấu áo + cổ áo
   const prof = [[0.001, 0.12], [0.212, 0.12], [0.205, 0.14], [0.19, 0.22], [0.175, 0.31], [0.166, 0.38], [0.156, 0.43], [0.125, 0.47], [0.07, 0.496], [0.001, 0.5]].map(([r, y]) => new THREE.Vector2(r, y));
-  const aoM = new THREE.Mesh(new THREE.LatheGeometry(prof, 40), ao); body.add(aoM);
+  const aoM = new THREE.Mesh(new THREE.LatheGeometry(prof, 40), ao); body.add(aoM); outline(aoM, 0.04, 0.012);
   const hem = new THREE.Mesh(new THREE.CylinderGeometry(0.205, 0.213, 0.05, 40, 1, true), vinyl('#ffffff', { map: hemTex(), roughness: 0.45 })); hem.position.y = 0.145; body.add(hem);
   const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.086, 0.05, 24), goldTrim()); collar.position.y = 0.5; body.add(collar);
   // tạp dề xanh có chữ
@@ -192,12 +205,12 @@ export function makeChongDac() {
   const head = limb(body, 0, 0.48, 0);
   const rx = 0.275, ry = 0.255, rz = 0.25, hy = 0.235;
   const hp = []; for (let i = 0; i <= 20; i++) { const a = -Math.PI / 2 + i / 20 * Math.PI, r = Math.cos(a) * (1 + (a < 0 ? 0.05 * Math.sin(-a * 2) : 0)); hp.push(new THREE.Vector2(Math.max(0.001, r), Math.sin(a))); }
-  const skull = new THREE.Mesh(new THREE.LatheGeometry(hp, 40), pearl); skull.position.y = hy; skull.scale.set(rx, ry, rz); head.add(skull);
+  const skull = new THREE.Mesh(new THREE.LatheGeometry(hp, 40), pearl); skull.position.y = hy; skull.scale.set(rx, ry, rz); head.add(skull); outline(skull, 0.03);
   const hairCap = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16, 0, Math.PI * 2, 0, Math.PI * 0.5), hair); hairCap.position.set(0, hy + 0.025, -0.012); hairCap.rotation.x = -0.5; hairCap.scale.set(rx * 1.035, ry * 0.97, rz * 1.04); head.add(hairCap);
   for (let i = 0; i < 7; i++) { const x = -0.2 + i * 0.066; const f = ball(hair, 0.06, 0, 0, 0, 1, 0.62, 0.55); onHead(head, f, rx, ry, rz, hy, x, 0.155 - Math.abs(x) * 0.25, -0.012); f.rotateZ(-x * 1.4); }
   for (const s of [-1, 1]) { const sb = ball(hair, 0.05, s * 0.255, hy + 0.06, 0.02, 0.6, 1.4, 0.9); head.add(sb); }
   const khan = new THREE.Group(); khan.position.set(0, hy + 0.17, -0.018); khan.rotation.x = -0.12; head.add(khan);
-  khan.add(mesh(new THREE.CylinderGeometry(0.232, 0.25, 0.11, 40), black, 0, 0.05, 0));
+  khan.add(outline(mesh(new THREE.CylinderGeometry(0.232, 0.25, 0.11, 40), black, 0, 0.05, 0), 0.04, 0.05));
   for (let i = 0; i < 4; i++) { const t = new THREE.Mesh(new THREE.TorusGeometry(0.247 - i * 0.005, 0.03, 10, 44), black); t.rotation.x = Math.PI / 2; t.rotation.y = (i % 2 ? 1 : -1) * 0.06; t.position.y = i * 0.03; khan.add(t); }
   khan.add(mesh(new THREE.CylinderGeometry(0.222, 0.232, 0.02, 40), black, 0, 0.108, 0));
   for (const s of [-1, 1]) { const fold = new THREE.Mesh(new THREE.CapsuleGeometry(0.022, 0.11, 4, 10), vinyl('#2a2422', { roughness: 0.4 })); fold.position.set(s * 0.03, 0.05, 0.245); fold.rotation.z = s * 0.75; fold.scale.z = 0.5; khan.add(fold); }
@@ -212,13 +225,13 @@ export function makeChongDac() {
 
 // ------------------------------------------------------------------ Vợ Chè (thân ly chè mặc áo đỏ, tóc búi cài hoa mai, mắt cười)
 export function makeVoChe() {
-  const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
+  const root = new THREE.Group(), body = new THREE.Group(); root.add(body); root.add(footShadow(0.26, 0.55));
   const skin = vinyl('#ffe6d6', { roughness: 0.32, sheen: 0.8, sheenColor: new THREE.Color('#ffc8b8') }), hair = vinyl('#5a3420', { roughness: 0.38 }), shoe = vinyl('#7a4628', { roughness: 0.35 });
   const legL = limb(body, -0.065, 0.12, 0), legR = limb(body, 0.065, 0.12, 0);
   for (const lg of [legL, legR]) { const th = cap(0.04, 0.05, skin); th.position.y = -0.045; lg.add(th); lg.add(ball(shoe, 0.055, 0, -0.1, 0.022, 1, 0.62, 1.45)); }
   // thân ly: tiện tròn, áo đỏ hoa mai
   const prof = [[0.001, 0.08], [0.135, 0.08], [0.15, 0.1], [0.172, 0.25], [0.198, 0.43], [0.2, 0.445]].map(([r, y]) => new THREE.Vector2(r, y));
-  const cup = new THREE.Mesh(new THREE.LatheGeometry(prof, 40), vinyl('#ffffff', { map: aoTex(), roughness: 0.42, clearcoat: 0.6 })); body.add(cup);
+  const cup = new THREE.Mesh(new THREE.LatheGeometry(prof, 40), vinyl('#ffffff', { map: aoTex(), bumpMap: aoTex(), bumpScale: 2.2, roughness: 0.42, clearcoat: 0.6 })); body.add(cup); outline(cup, 0.04, 0.012);
   const base = new THREE.Mesh(new THREE.CylinderGeometry(0.151, 0.14, 0.035, 40, 1, true), vinyl('#ffffff', { map: hemTex(), roughness: 0.45 })); base.position.y = 0.105; body.add(base);
   const rim = new THREE.Mesh(new THREE.TorusGeometry(0.203, 0.024, 12, 48), vinyl('#fff8ee', { roughness: 0.25 })); rim.rotation.x = Math.PI / 2; rim.position.y = 0.45; body.add(rim);
   body.add(mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.012, 40), vinyl('#c8161d', { roughness: 0.5 }), 0, 0.452, 0));
@@ -231,7 +244,7 @@ export function makeVoChe() {
   // đầu
   const head = limb(body, 0, 0.47, 0);
   const rx = 0.235, ry = 0.215, rz = 0.21, hy = 0.2;
-  head.add(ball(skin, 1, 0, hy, 0, rx, ry, rz));
+  head.add(outline(ball(skin, 1, 0, hy, 0, rx, ry, rz), 0.03));
   const hairCap = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 18, 0, Math.PI * 2, 0, Math.PI * 0.58), hair); hairCap.position.set(0, hy + 0.012, -0.018); hairCap.rotation.x = -0.75; hairCap.scale.set(rx * 1.05, ry * 1.05, rz * 1.06); head.add(hairCap);
   // mái rẽ ngôi + 2 lọn mai
   for (const [x, y, s, r] of [[-0.06, 0.14, 1.25, 0.5], [0.07, 0.15, 1.1, -0.5], [-0.15, 0.08, 0.9, 0.9], [0.16, 0.08, 0.9, -0.9]]) { const f = ball(hair, 0.065, 0, 0, 0, s, 0.5, 0.5); onHead(head, f, rx, ry, rz, hy, x, y, -0.014); f.rotateZ(r); }

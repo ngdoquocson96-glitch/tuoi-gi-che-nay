@@ -6,6 +6,8 @@ import { createRadialGradientTexture } from './VisualKit.js';
 import { SafeAudioKit } from './SafeAudioKit.js';
 import * as L from './logic.js';
 import { createPour } from './pour3d.js';
+import { createPost } from './post.js';
+import { makeLantern3D, makeMaiBranch, makeFallingMai } from './props3d.js';
 import { makeChongDac, makeVoChe, makeChuaTe, makeTube, makeSlingshot, makeSeed, makeShards } from './chars3d.js';
 import C from './content.js';
 
@@ -183,6 +185,7 @@ const canvas = $('game');
 const DPR_MAX = Math.min(1.5, devicePixelRatio || 1);
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: DPR_MAX < 1.5, alpha: false, powerPreference: 'high-performance' });
 const quality = { dpr: DPR_MAX, fx: 1, lowT: 0 };
+const post = createPost(renderer, { samples: DPR_MAX < 1.5 ? 4 : 2 });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.setClearColor(0x12040a, 1);
 const scene = new THREE.Scene();
@@ -256,7 +259,12 @@ function buildScene() {
   // drifting warm haze and sky glow over the backdrop
   const sky = glow('#ff7a2a', 9, 0.16); sky.position.set(0, 3.6, -8.5); sky.renderOrder = -9; scene.add(sky); stage.sky = sky;
   // hanging lanterns (Gemini art) with additive halos
-  const L0 = [[-0.78, 0.98, -2.2, 0.95], [0.82, 0.9, -2.8, 0.85], [-0.25, 1.06, -5, 0.8], [0.4, 1.08, -6, 0.75]];
+  const L0 = [[-0.25, 1.06, -5, 0.8], [0.4, 1.08, -6, 0.75]];
+  // tiền cảnh 3D: lồng đèn chữ Phúc, cành mai, hoa mai rơi
+  stage.fore = [];
+  for (const [fx, fy, z, s, ph] of [[-0.78, 0.86, 3, 0.62, 0], [0.8, 0.7, 2.4, 0.5, 2]]) { const m = makeLantern3D(s); scene.add(m); stage.fore.push({ m, fx, fy, z, ph, lantern: true }); }
+  { const m = makeMaiBranch(); m.scale.setScalar(0.95); scene.add(m); stage.fore.push({ m, fx: 1.06, fy: 0.84, z: 2.6, ph: 1 }); }
+  stage.fallMai = makeFallingMai(scene, 14);
   for (const [fx, fy, z, s] of L0) {
     const halo = glow('#ff9a3a', s * 2.6, 0.45); halo.position.z = z - 0.01; halo.renderOrder = -6; scene.add(halo);
     const m = plane(TEX.longden, s, { anchor: 'top', z, order: -5 }); scene.add(m);
@@ -285,7 +293,7 @@ function buildScene() {
   vfx.register('ring', { ...VfxPreset.SHOCK_RING, maxParticles: 16, size: [0.7, 1], colorStart: ['#fff4c0'], colorEnd: ['#ff9a2a'] });
   vfx.register('goo', { maxParticles: 200, lifetime: [0.4, 0.9], size: [0.08, 0.2], opacityOverLife: [1, 0], speed: [1.5, 4], spread: 1, gravity: [0, -6, 0], drag: 1.2, blending: ParticleBlending.NORMAL, appearance: ParticleAppearance.CIRCULAR, colorStart: ['#8dff4a', '#b6ff6a', '#4fd12a'], colorEnd: ['#1f6a0a'] });
   vfx.register('confetti', { maxParticles: 400, lifetime: [2.2, 3.4], size: [0.06, 0.12], opacityOverLife: [1, 0.8], speed: [2.5, 5.5], spread: 0.6, gravity: [0, -3.2, 0], drag: 1.8, blending: ParticleBlending.NORMAL, appearance: ParticleAppearance.DEFAULT, colorStart: ['#ffd56b', '#ff3b2a', '#ffffff', '#ff8ac8', '#7ad7ff'], turbulence: { intensity: 1.2, frequency: 1.5, speed: 1 }, rotationSpeed: [-6, 6] });
-  vfx.register('petal', { maxParticles: 220, lifetime: [7, 10], size: [0.06, 0.12], sizeOverLife: [1, 0.8], opacityOverLife: [0.95, 0], speed: [0.25, 0.55], direction: [[-0.4, 0.4], [-1, -0.7], [-0.2, 0.2]], gravity: [0, -0.06, 0], turbulence: { intensity: 0.5, frequency: 0.8, speed: 0.6 }, emitterShape: EmitterShape.BOX, emitterSize: [8, 0.3, 4], position: [0, 4.6, -1.5], emissionOverTime: 7, autoStart: true, looping: true, blending: ParticleBlending.NORMAL, appearance: ParticleAppearance.CIRCULAR, colorStart: ['#ffd23a', '#ffe36b', '#ffb3c8', '#ffc61a'], colorEnd: ['#f0a020'] });
+  vfx.register('petal', { maxParticles: 220, lifetime: [7, 10], size: [0.06, 0.12], sizeOverLife: [1, 0.8], opacityOverLife: [0.95, 0], speed: [0.25, 0.55], direction: [[-0.4, 0.4], [-1, -0.7], [-0.2, 0.2]], gravity: [0, -0.06, 0], turbulence: { intensity: 0.5, frequency: 0.8, speed: 0.6 }, emitterShape: EmitterShape.BOX, emitterSize: [8, 0.3, 4], position: [0, 4.6, -1.5], emissionOverTime: 3, autoStart: true, looping: true, blending: ParticleBlending.NORMAL, appearance: ParticleAppearance.CIRCULAR, colorStart: ['#ffd23a', '#ffe36b', '#ffb3c8', '#ffc61a'], colorEnd: ['#f0a020'] });
   vfx.register('smoke', { maxParticles: 140, lifetime: [1.2, 2.2], size: [0.12, 0.3], sizeOverLife: [0.5, 1.8], opacityOverLife: [0.55, 0], speed: [0.25, 0.6], direction: [[-0.35, 0.35], [0.7, 1], [-0.2, 0.2]], gravity: [0, 0.4, 0], drag: 0.6, blending: ParticleBlending.NORMAL, appearance: ParticleAppearance.CIRCULAR, colorStart: ['#8dff4a', '#5fe02a', '#b6ff6a'], colorEnd: ['#1f6a0a'] });
   vfx.register('motes', { maxParticles: 160, lifetime: [4, 7], size: [0.02, 0.05], opacityOverLife: [0.9, 0], speed: [0.08, 0.25], direction: [[-0.3, 0.3], [0.5, 1], [-0.2, 0.2]], turbulence: { intensity: 0.3, frequency: 1, speed: 0.5 }, emitterShape: EmitterShape.BOX, emitterSize: [6, 7, 3], position: [0, -0.5, -0.5], emissionOverTime: 10, autoStart: true, looping: true, blending: ParticleBlending.ADDITIVE, intensity: 2.6, colorStart: ['#ffe9a3', '#fff6d0'], colorEnd: ['#ff9a2a'] });
 }
@@ -309,7 +317,7 @@ function fireworkShow(n = 3, big = 1) {
 function resize() {
   const w = innerWidth, h = innerHeight; const cw = Math.min(w, Math.round(h * 0.66));
   canvas.style.width = cw + 'px'; canvas.style.height = h + 'px'; canvas.style.left = Math.round((w - cw) / 2) + 'px';
-  renderer.setPixelRatio(quality.dpr); renderer.setSize(cw, h, false);
+  renderer.setPixelRatio(quality.dpr); renderer.setSize(cw, h, false); post.setSize(Math.round(cw * quality.dpr), Math.round(h * quality.dpr));
   view.aspect = cw / h; camera.aspect = view.aspect; camera.updateProjectionMatrix(); view.halfW = view.halfH * view.aspect;
   if (bg) { const d = CAM_Z - bg.position.z, hh = Math.tan(THREE.MathUtils.degToRad(20)) * d * 1.12, ww = hh * view.aspect; const a = bg.userData.aspect; const s = Math.max(hh * 2, (ww * 2) / a); bg.scale.setScalar(s); }
 }
@@ -360,6 +368,11 @@ function updateStage(dt) {
   stage.sky.material.opacity = 0.14 + Math.sin(t * 0.7) * 0.04 + stage.glowBoost * 0.2;
   stage.glowBoost *= Math.exp(-dt * 2);
 
+  for (const f of stage.fore || []) {
+    const k2 = (CAM_Z - f.z) / CAM_Z; f.m.position.set(f.fx * view.halfW * k2, f.fy * view.halfH * k2, f.z);
+    f.m.rotation.z = Math.sin(t * 0.7 + f.ph) * (f.lantern ? 0.035 : 0.012); if (f.lantern) f.m.userData.body.rotation.y = Math.sin(t * 0.4 + f.ph) * 0.35;
+  }
+  stage.fallMai?.update(dt, t, view.halfW, view.halfH);
   for (const ln of lanterns) {
     const k2 = (CAM_Z - ln.z) / CAM_Z;
     ln.m.position.set(ln.fx * view.halfW * k2, ln.fy * view.halfH * k2, ln.z);
@@ -1123,7 +1136,7 @@ const PANEL_SCREENS = ['form', 'topic', 'book', 'ss', 'share'];
 function adaptQuality() {
   if (screen === 'cam' || document.hidden) return;
   if (fps < 52) quality.lowT++; else quality.lowT = Math.max(0, quality.lowT - 1);
-  if (quality.lowT >= 2 && quality.dpr > 1) { quality.dpr = Math.max(1, quality.dpr - 0.25); renderer.setPixelRatio(quality.dpr); if (quality.dpr === 1) { quality.fx = 0.55; vfx.get('motes')?.stop(); } quality.lowT = 0; }
+  if (quality.lowT >= 2 && quality.dpr > 1) { quality.dpr = Math.max(1, quality.dpr - 0.25); resize(); if (quality.dpr === 1) { quality.fx = 0.55; vfx.get('motes')?.stop(); post.comp.uniforms.strength.value = 0.5; if (stage.fallMai) stage.fallMai.mesh.visible = false; } quality.lowT = 0; }
 }
 function frame(now) {
   let dt = Math.min(0.05, (now - lastT) / 1000); lastT = now; frames++; if (now - fpsT > 1000) { fps = frames; frames = 0; fpsT = now; adaptQuality(); }
@@ -1133,7 +1146,7 @@ function frame(now) {
     stepLogic(dt * 1000); updatePray(dt); updatePour(dt); updateAttackHud();
     ambientT -= dt;
     if (ambientT <= 0 && ['title', 'reveal', 'ly', 'hub', 'ssres'].includes(screen)) { launchRocket(rnd(-2.4, 2.4), rnd(2.6, 5), rnd(-7.5, -5.5), rnd(0.8, 1.1)); ambientT = rnd(2.4, 4.6); }
-    updateStage(dt); renderer.render(scene, camera);
+    updateStage(dt); post.render(scene, camera);
   }
   requestAnimationFrame(frame);
 }
@@ -1145,7 +1158,7 @@ window.__omGame = {
   setPourTilt: t => { pourKey = t; },
   getFight: () => ({ plaques: plaques.filter(p => p.alive).length, answered: hhAnswered, shots: shots.length, cracks: actors.boss?.userData.toon.crackLevel }),
   getCam: () => ({ x: +camera.position.x.toFixed(4), y: +camera.position.y.toFixed(4), z: +camera.position.z.toFixed(4), rz: +camera.rotation.z.toFixed(5), shake: +stage.camShake.toFixed(3), act: Object.fromEntries(Object.entries(actors).filter(([, v]) => v?.visible).map(([k, v]) => [k, [+v.position.x.toFixed(3), +v.position.y.toFixed(3), +v.rotation.z.toFixed(3)]])) }),
-  getStats: () => ({ fps, tick: ctx.tick, drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, entities: scene.children.length }),
+  getStats: () => ({ fps, tick: ctx.tick, drawCalls: post.sceneCalls, triangles: post.sceneTris, entities: scene.children.length }),
   sendAction(a) {
     unlockAudio();
     if (!me) { me = profileOf('Khách', 2000, false); current = fortuneFor(me, 'tailoc').rec; }
