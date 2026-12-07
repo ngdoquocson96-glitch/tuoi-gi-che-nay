@@ -5,6 +5,7 @@ import { createVfxDirector, VfxPreset, ParticleBlending, ParticleAppearance, Emi
 import { createRadialGradientTexture } from './VisualKit.js';
 import { SafeAudioKit } from './SafeAudioKit.js';
 import * as L from './logic.js';
+import { createPour } from './pour3d.js';
 import { makeChongDac, makeVoChe, makeChuaTe, makeTube, makeSlingshot, makeSeed, makeShards } from './chars3d.js';
 import C from './content.js';
 
@@ -214,6 +215,7 @@ function glow(color, size, opacity = 0.6) {
 }
 function dropGlow(m) { scene.remove(m); m.material.dispose(); }
 
+let pour = null;
 let bg, actors = {}, lanterns = [], rockets = [], quePool = [], flyers = [], lixiRain = [], sling = null, shards = null;
 const seedPool = [], plaques = [], shots = [];
 const stage = { name: 'loading', pray: 0, shakeEnergy: 0, camShake: 0, camPush: 0, glowBoost: 0, t: 0, tilt: { x: 0, y: 0 } };
@@ -267,7 +269,7 @@ function buildScene() {
   addToon('boss', makeChuaTe(), -0.6);
   const tb = makeTube(); addToon('tube', prop(tb.root, dt => tb.update(dt, stage.t, stage.shakeEnergy)), 1.2);
   sling = makeSlingshot(); addToon('sling', prop(sling.root, dt => sling.update(dt)), 3);
-  shards = makeShards(scene);
+  shards = makeShards(scene); pour = createPour(scene); wirePour();
   for (let i = 0; i < 5; i++) { const s = makeSeed(); s.visible = false; s.userData.base = s.scale.clone(); scene.add(s); seedPool.push(s); }
   stage.bossAura = glow('#9a4dff', 5, 0); stage.bossAura.position.z = -0.9; stage.bossAura.renderOrder = 2; scene.add(stage.bossAura);
   stage.tubeGlow = glow('#ffcf5a', 3.2, 0); stage.tubeGlow.position.z = 1.1; stage.tubeGlow.renderOrder = 7; scene.add(stage.tubeGlow);
@@ -321,6 +323,7 @@ const LAYOUT = {
   pray: { cd: { fx: 0, fy: -0.66, fh: 0.4, o: 1, pose: 'pray' } },
   shake: { tube: { fx: 0, fy: -0.46, fh: 0.36, o: 1 }, cd: { fx: -0.72, fy: -0.98, fh: 0.27, o: 1, pose: 'cheer' }, vc: { fx: 0.74, fy: -0.98, fh: 0.25, o: 1, pose: 'cheer' } },
   reveal: { cd: { fx: -0.8, fy: -1.16, fh: 0.25, o: 1, pose: 'explain' } },
+  pour: { vc: { fx: 0.8, fy: -1.08, fh: 0.24, o: 1, pose: 'cheer' } },
   ly: { vc: { fx: 0.7, fy: -1.04, fh: 0.27, o: 1, pose: 'dance' } },
   attack: { boss: { fx: 0, fy: -0.32, fh: 0.3, o: 1, pose: 'menace' }, sling: { fx: 0, fy: -0.66, fh: 0.2, o: 1 }, cd: { fx: -0.82, fy: -1.06, fh: 0.24, o: 1, pose: 'cheer' }, vc: { fx: 0.84, fy: -1.06, fh: 0.23, o: 1, pose: 'cheer' } },
   hub: { cd: { fx: -0.64, fy: -1.02, fh: 0.27, o: 1, pose: 'dance' }, vc: { fx: 0.66, fy: -1.02, fh: 0.26, o: 1, pose: 'dance' } },
@@ -470,12 +473,13 @@ function fortuneFor(p, topic) {
 function boss() { return store.get('boss', { hp: 100, round: 1, defeated: 0 }); }
 
 // ---------------------------------------------------------------- screens
-const SCREENS = ['loading', 'title', 'form', 'topic', 'pray', 'shake', 'reveal', 'ly', 'attack', 'hub', 'book', 'ss', 'ssres', 'cam', 'share'];
+const SCREENS = ['loading', 'title', 'form', 'topic', 'pray', 'shake', 'reveal', 'pour', 'ly', 'attack', 'hub', 'book', 'ss', 'ssres', 'cam', 'share'];
 let screen = 'loading', shownAt = 0;
 // swallow the second half of a double-tap that lands on the next screen's buttons
 document.getElementById('ui').addEventListener('click', e => { if (performance.now() - shownAt < 380 && !e.target.closest('#mute')) { e.stopPropagation(); e.preventDefault(); } }, true);
 function show(name) {
   for (const s of SCREENS) $('s-' + s)?.classList.toggle('show', s === name);
+  if (name !== 'pour') pour?.hide();
   screen = name; shownAt = performance.now(); A.setTrack(['pray', 'shake', 'attack'].includes(name) ? 'battle' : 'song'); setStage(name === 'hub' && stage.ending ? 'ending' : name);
   canvas.style.visibility = name === 'cam' ? 'hidden' : 'visible';
   ENTER[name]?.();
@@ -580,7 +584,7 @@ function onLogicEvent(e) {
   if (e.kind === 'hit') onHit(e);
   if (e.kind === 'comboBreak') $('combo').textContent = '';
   if (e.kind === 'win' || e.kind === 'loss') endAttack();
-  if (e.kind === 'timeout') { ticking = false; toast('Ống xăm buồn ngủ rồi, lắc lại nào!'); setTimeout(() => show('shake'), 600); }
+  if (e.kind === 'timeout') { ticking = false; if (screen !== 'shake') return; toast('Ống xăm buồn ngủ rồi, lắc lại nào!'); setTimeout(() => show('shake'), 600); }
 }
 function drawStick() {
   saveRecord(current); store.set('last', current.id);
@@ -630,11 +634,48 @@ $('hh-copy').addEventListener('click', async () => {
   if (!ok) { const t = document.createElement('textarea'); t.value = txt; t.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(t); t.select(); try { ok = document.execCommand('copy'); } catch {} t.remove(); }
   A.sfx('coin'); toast(ok ? 'Đã copy! Dán vào nhóm gia đình thôi 😆' : 'Máy chưa cho copy, nhấn giữ câu đáp để copy nha');
 });
-$('btn-ly').addEventListener('click', () => { A.sfx('chime'); show('ly'); });
+$('btn-ly').addEventListener('click', () => { A.sfx('chime'); show('pour'); });
+
+// ly chè bản mệnh: nghiêng máy (hoặc kéo ngang) cho hũ đất đổ topping vào ly 3D
+let pourTilt = 0, pourDrag = null, pourKey = 0, gammaNow = null, gamma0 = null, gyroLive = false, landSfxAt = 0, pourEndAt = 0;
+addEventListener('deviceorientation', e => { if (e.gamma == null) return; if (gammaNow != null && Math.abs(e.gamma - gammaNow) > 0.5) gyroLive = true; gammaNow = e.gamma; });
+function wirePour() {
+  pour.onLand = () => { const n = performance.now(); if (n - landSfxAt > 60) { landSfxAt = n; A.sfx('bubble'); } $('pour-bar').style.width = Math.round(pour.state().progress * 100) + '%'; };
+  pour.onLayer = () => { A.sfx('chime'); vfx.play('sparkle', { position: [0.5, -1, 1], count: 30 }); $('pour-hint').textContent = `Lớp 2: ${pour.layerName()}!`; actors.vc.userData.toon.play('hop'); };
+  pour.onMiss = n => { if (n === 3 || n % 12 === 0) { $('pour-sub').textContent = pick(['Ui rớt rồi! Nghiêng nhẹ tay lại chút nha', 'Nhìn chấm xanh lá là trúng ly đó!', 'Nghiêng ít thôi, topping bay quá ly rồi!']); actors.vc.userData.toon.play('nod'); } };
+  pour.onDone = () => {
+    A.sfx('win'); flash(0.4); vfx.play('confetti', { position: [0.4, -1, 1], count: 140 }); vfx.play('glitter', { position: [0.4, -0.8, 1], count: 60 });
+    $('pour-hint').textContent = 'Ly chè bản mệnh xong rồi! 🎉'; actors.vc.userData.toon.setPose('dance');
+    pourEndAt = performance.now(); setTimeout(() => { if (screen === 'pour') show('ly'); }, 1300);
+  };
+  const z = $('pour-zone');
+  z.addEventListener('pointerdown', e => { e.preventDefault(); pourDrag = { x0: e.clientX, t0: pourTilt }; z.setPointerCapture?.(e.pointerId); });
+  z.addEventListener('pointermove', e => { if (pourDrag) pourDrag.t = clamp(pourDrag.t0 + (e.clientX - pourDrag.x0) / (innerWidth * 0.5), 0, 1); });
+  for (const ev of ['pointerup', 'pointercancel']) z.addEventListener(ev, () => { pourDrag = null; });
+  $('pour-skip').addEventListener('click', () => { A.sfx('tap'); show('ly'); });
+}
+ENTER.pour = () => {
+  if (!current) { show('title'); return; }
+  pour.begin(current.menh, toWorld(0.3, -0.62, 0.4), toWorld(-0.42, 0.18, 0.4));
+  pourTilt = 0; pourDrag = null; pourKey = 0; gamma0 = gammaNow; $('pour-bar').style.width = '0%';
+  $('pour-hint').textContent = `Lớp 1: ${pour.layerName()}`;
+  $('pour-sub').textContent = gyroLive ? 'Nghiêng điện thoại sang phải để đổ topping vào ly' : 'Giữ và kéo sang phải để nghiêng hũ (hoặc nghiêng máy)';
+  setTimeout(() => { if (screen === 'pour') A.voice('vc-ly2', 'auto', { force: true }); }, 500);
+};
+function updatePour(dt) {
+  if (screen !== 'pour') return;
+  let target;
+  if (pourDrag) target = pourDrag.t ?? pourDrag.t0;
+  else if (gyroLive && gammaNow != null) target = clamp((gammaNow - (gamma0 ?? 0)) / 40, 0, 1);
+  else target = pourKey;
+  pourTilt = lerp(pourTilt, target, 1 - Math.exp(-dt * 12));
+  pour.update(dt, pourTilt);
+}
 ENTER.reveal = () => { vfx.play('sparkle', { position: [0, 1, 1], count: 60 }); };
 
 // ly bản mệnh
 ENTER.ly = () => {
+  if (!current) { show('title'); return; }
   const m = C.menh[current.menh], el = Object.keys(EL_KEY).find(k => EL_KEY[k] === current.menh);
   $('ly-menh').textContent = `Mệnh ${el} · ${current.nap}`; $('ly-ten').textContent = m.ten;
   const img = $('ly-img'); img.src = `./ly-${current.menh}.webp`; img.alt = m.ten; img.style.animation = 'none'; void img.offsetWidth; img.style.animation = '';
@@ -643,7 +684,7 @@ ENTER.ly = () => {
   setTimeout(() => { launchRocket(-1.6, 3.4, -6, 1); launchRocket(1.6, 3.8, -6, 1); }, 200);
   vfx.play('glitter', { position: [0, 0.5, 1], count: 60, colorStart: col });
   A.sfx('coin'); A.sfx('pour', { delay: 0.2 }); actors.vc.userData.toon.play('hop'); lixiShower(6);
-  setTimeout(() => { if (screen === 'ly') A.voice(pick(['vc-ly', 'vc-ly2']), 'auto', { force: true }); }, 600);
+  setTimeout(() => { if (screen === 'ly') A.voice('vc-ly', 'auto', { force: true }); }, 600);
   $('btn-attack').textContent = current.attacked ? '🏮 Về sảnh quẻ' : '⚔️ Đánh Chúa Tể!';
 };
 $('btn-attack').addEventListener('click', () => { A.sfx('tap'); if (current.attacked && !DEBUG) show('hub'); else show('attack'); });
@@ -1071,6 +1112,7 @@ addEventListener('keydown', e => {
   if (screen === 'attack' && (e.code === 'Space' || e.code === 'Enter')) { e.preventDefault(); if (!e.repeat) autoFire(); }
 });
 addEventListener('keyup', e => { if (e.code === 'Space' || e.code === 'Enter') prayHold = false; });
+addEventListener('keydown', e => { if (screen !== 'pour') return; if (e.code === 'ArrowRight') pourKey = clamp(pourKey + 0.08, 0, 1); if (e.code === 'ArrowLeft') pourKey = clamp(pourKey - 0.08, 0, 1); });
 
 // ---------------------------------------------------------------- main loop
 let lastT = performance.now(), frames = 0, fps = 60, fpsT = lastT, ambientT = 2, halfFrame = false;
@@ -1085,7 +1127,7 @@ function frame(now) {
   if (stage.freeze > 0) { stage.freeze -= dt; dt *= 0.05; }
   const covered = PANEL_SCREENS.includes(screen); halfFrame = !halfFrame;
   if (screen !== 'cam' && !(covered && halfFrame)) { if (covered) dt *= 2;
-    stepLogic(dt * 1000); updatePray(dt); updateAttackHud();
+    stepLogic(dt * 1000); updatePray(dt); updatePour(dt); updateAttackHud();
     ambientT -= dt;
     if (ambientT <= 0 && ['title', 'reveal', 'ly', 'hub', 'ssres'].includes(screen)) { launchRocket(rnd(-2.4, 2.4), rnd(2.6, 5), rnd(-7.5, -5.5), rnd(0.8, 1.1)); ambientT = rnd(1.4, 3.2); }
     updateStage(dt); renderer.render(scene, camera);
@@ -1096,6 +1138,8 @@ function frame(now) {
 // ---------------------------------------------------------------- test hook + boot
 window.__omGame = {
   getState: () => ({ screen, ...L.summarize(gs), step: gs.phase, phase: gs.result ?? (['shake', 'attack'].includes(screen) ? 'playing' : 'menu'), selfId: gs.selfId, players: gs.players, bossHp: boss().hp, profile: me && { name: me.name, year: me.year, giap: me.giap.key, menh: me.menh.key }, fortune: current && { topic: current.topic, num: current.num, muc: C.tuoi[current.giap].que[current.topic][current.v].muc } }),
+  getPour: () => ({ ...pour.state(), tilt: +pourTilt.toFixed(2) }),
+  setPourTilt: t => { pourKey = t; },
   getFight: () => ({ plaques: plaques.filter(p => p.alive).length, answered: hhAnswered, shots: shots.length, cracks: actors.boss?.userData.toon.crackLevel }),
   getStats: () => ({ fps, tick: ctx.tick, drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, entities: scene.children.length }),
   sendAction(a) {
@@ -1103,6 +1147,7 @@ window.__omGame = {
     if (!me) { me = profileOf('Khách', 2000, false); current = fortuneFor(me, 'tailoc').rec; }
     if (a?.type === 'shake') { if (screen !== 'shake') show('shake'); return shakeInput(a.power ?? 10); }
     if (a?.type === 'hit') { if (screen !== 'attack') show('attack'); return autoFire(); }
+    if (a?.type === 'pour') { show('pour'); return true; }
     if (a?.type === 'restart') { show('title'); return true; }
     return send(a);
   },

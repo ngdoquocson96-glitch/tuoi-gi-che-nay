@@ -194,3 +194,7 @@ body.goldrush .scroll{box-shadow:0 18px 50px #000d,0 0 0 3px #ffe27a,0 0 0 6px #
 .hh-bubble small{display:block;color:#c4161c;font-weight:800;font-size:13px;font-style:italic}
 .hh-bubble b{display:block;color:var(--hm-deep);font-size:17px;line-height:1.3;margin-top:2px}
 .hh-bubble::after{content:"Chồng Đác đáp";position:absolute;left:14px;top:-12px;background:var(--hm);color:#fff;font-size:10px;font-weight:800;padding:2px 8px;border-radius:99px;letter-spacing:.04em}
+/* ---- màn đổ topping (nghiêng máy) */
+#pour-bar{height:100%;width:0;background:linear-gradient(90deg,#b6ff9a,#3fd14a,#00783E);box-shadow:0 0 12px #8dff6a;transition:width .15s}
+#pour-zone{position:absolute;left:0;right:0;top:20%;bottom:12%;pointer-events:auto;touch-action:none}
+#s-pour .bottom{position:absolute;bottom:14px;left:0;right:0;display:flex;justify-content:center}
