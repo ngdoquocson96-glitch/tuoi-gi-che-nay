@@ -348,14 +348,14 @@ function updateStage(dt) {
   // camera: gentle parallax from pointer/tilt + push-in + shake
   const still = screen === 'pour' || screen === 'shake', ks = 1 - Math.exp(-dt * 1.8);
   stage.tilt.x = lerp(stage.tilt.x, still ? 0 : stage.tiltRaw.x, ks); stage.tilt.y = lerp(stage.tilt.y, still ? 0 : stage.tiltRaw.y, ks);
-  const tx = stage.tilt.x * 0.14, ty = stage.tilt.y * 0.1;
+  const tx = stage.tilt.x * 0.08, ty = stage.tilt.y * 0.05;
   stage.camShake *= Math.exp(-dt * 9);
   const sh = stage.camShake * stage.camShake, ns = (a, b) => Math.sin(t * a) * 0.6 + Math.sin(t * b) * 0.4;
   const pushTarget = stage.name === 'pray' ? 0.9 * stage.pray : stage.name === 'shake' ? 0.6 : 0;
   stage.camPush = lerp(stage.camPush, pushTarget, k * 0.5);
-  camera.position.set(lerp(camera.position.x, tx, k) + ns(23, 41) * sh * 0.07, lerp(camera.position.y, ty, k) + ns(29, 37) * sh * 0.07, CAM_Z - stage.camPush);
+  camera.position.set(lerp(camera.position.x, tx, k) + ns(11, 17) * sh * 0.03, lerp(camera.position.y, ty, k) + ns(13, 19) * sh * 0.03, CAM_Z - stage.camPush);
   camera.lookAt(camera.position.x * 0.4, camera.position.y * 0.4, 0);
-  camera.rotation.z = Math.sin(t * 0.3) * 0.003 + ns(19, 31) * sh * 0.004;
+  camera.rotation.z = 0;
   if (bg) { bg.position.x = -tx * 0.6; bg.position.y = -ty * 0.6; }
   stage.sky.material.opacity = 0.14 + Math.sin(t * 0.7) * 0.04 + stage.glowBoost * 0.2;
   stage.glowBoost *= Math.exp(-dt * 2);
@@ -382,11 +382,11 @@ function updateStage(dt) {
       a.scale.setScalar(Math.max(0.001, H * pop)); a.rotation.y = u.key === 'sling' ? 0 : -c.fx * 0.55 + (u.turn || 0);
       u.toon.update(dt); continue;
     }
-    const bob = Math.sin(t * 2.1 + u.phase) * 0.035 * H, br = 1 + Math.sin(t * 2.1 + u.phase) * 0.012;
+    const bob = Math.sin(t * 1.6 + u.phase) * 0.02 * H, br = 1 + Math.sin(t * 2.1 + u.phase) * 0.012;
     u.hop = Math.max(0, u.hop - dt * 3); const hop = Math.sin(u.hop * Math.PI) * 0.12 * H;
     u.flinch = Math.max(0, u.flinch - dt * 4);
     a.position.x = p.x + (u.key === 'boss' ? Math.sin(t * 0.9) * 0.15 + (Math.random() - 0.5) * u.flinch * 0.2 : 0);
-    a.position.y = p.y + bob + hop + (u.key === 'boss' ? Math.sin(t * 1.6) * 0.12 : 0);
+    a.position.y = p.y + bob + hop + (u.key === 'boss' ? Math.sin(t * 1.1) * 0.05 : 0);
     a.scale.set(H * (1 + u.flinch * 0.12) / br, H * br * (1 - u.flinch * 0.08), 1);
     a.rotation.z = Math.sin(t * 1.3 + u.phase) * 0.02 + (u.key === 'boss' ? (Math.random() - 0.5) * u.flinch * 0.2 : 0);
     a.material.opacity = c.o;
@@ -561,7 +561,7 @@ addEventListener('devicemotion', e => {
 });
 const dz = (v, d) => Math.abs(v) < d ? 0 : v - Math.sign(v) * d;
 addEventListener('deviceorientation', e => { if (e.gamma == null) return; stage.tiltRaw.x = clamp(dz(e.gamma, 4) / 35, -1, 1); stage.tiltRaw.y = clamp(dz((e.beta ?? 60) - 60, 6) / 45, -1, 1); });
-addEventListener('pointermove', e => { if (e.pointerType !== 'mouse') return; stage.tiltRaw.x = (e.clientX / innerWidth - 0.5) * 2; stage.tiltRaw.y = -(e.clientY / innerHeight - 0.5) * 2; });
+
 let swipeLast = null;
 $('shake-zone').addEventListener('pointerdown', e => { swipeLast = { x: e.clientX, y: e.clientY, d: 0 }; shakeInput(10); });
 $('shake-zone').addEventListener('pointermove', e => { if (!swipeLast) return; swipeLast.d += Math.hypot(e.clientX - swipeLast.x, e.clientY - swipeLast.y); swipeLast.x = e.clientX; swipeLast.y = e.clientY; if (swipeLast.d > 60) { swipeLast.d = 0; shakeInput(6); } });
@@ -1144,6 +1144,7 @@ window.__omGame = {
   getPour: () => ({ ...pour.state(), tilt: +pourTilt.toFixed(2) }),
   setPourTilt: t => { pourKey = t; },
   getFight: () => ({ plaques: plaques.filter(p => p.alive).length, answered: hhAnswered, shots: shots.length, cracks: actors.boss?.userData.toon.crackLevel }),
+  getCam: () => ({ x: +camera.position.x.toFixed(4), y: +camera.position.y.toFixed(4), z: +camera.position.z.toFixed(4), rz: +camera.rotation.z.toFixed(5), shake: +stage.camShake.toFixed(3), act: Object.fromEntries(Object.entries(actors).filter(([, v]) => v?.visible).map(([k, v]) => [k, [+v.position.x.toFixed(3), +v.position.y.toFixed(3), +v.rotation.z.toFixed(3)]])) }),
   getStats: () => ({ fps, tick: ctx.tick, drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, entities: scene.children.length }),
   sendAction(a) {
     unlockAudio();
@@ -1151,6 +1152,7 @@ window.__omGame = {
     if (a?.type === 'shake') { if (screen !== 'shake') show('shake'); return shakeInput(a.power ?? 10); }
     if (a?.type === 'hit') { if (screen !== 'attack') show('attack'); return autoFire(); }
     if (a?.type === 'pour') { show('pour'); return true; }
+    if (a?.type === 'show' && Q.has('debug')) { show(a.name); return true; }
     if (a?.type === 'restart') { show('title'); return true; }
     return send(a);
   },

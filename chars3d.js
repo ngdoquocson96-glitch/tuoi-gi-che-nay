@@ -7,7 +7,8 @@ const vinyl = (color, o = {}) => new THREE.MeshPhysicalMaterial({ color, roughne
 const matte = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.75, ...o });
 const SPH = new THREE.SphereGeometry(1, 28, 20);
 function mesh(geo, mat, x = 0, y = 0, z = 0, sx = 1, sy = sx, sz = sx) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); return m; }
-const ball = (mat, r, x, y, z, sx = 1, sy = 1, sz = 1) => mesh(SPH, mat, x, y, z, r * sx, r * sy, r * sz);
+const SPH_LO = new THREE.SphereGeometry(1, 14, 10);
+const ball = (mat, r, x, y, z, sx = 1, sy = 1, sz = 1) => mesh(r * Math.max(sx, sy, sz) < 0.04 ? SPH_LO : SPH, mat, x, y, z, r * sx, r * sy, r * sz);
 const cap = (r, len, mat) => new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 6, 14), mat);
 // point on an ellipsoid's front surface (for eyes/cheeks)
 const onFace = (rx, ry, rz, x, y, lift = 0) => (rz + lift) * Math.sqrt(Math.max(0, 1 - (x / rx) ** 2 - (y / ry) ** 2));
@@ -49,7 +50,7 @@ class Toon {
     return T;
   }
   update(dt) {
-    this.t += dt; this.actT += dt; const T = this.target(this.t), c = this.cur, k = 1 - Math.exp(-dt * (this.pose === 'hold' || this.pose === 'cheer' || this.act ? 22 : 9));
+    dt = Math.max(0, Math.min(0.1, dt || 0)); this.t += dt; this.actT += dt; const T = this.target(this.t), c = this.cur, k = 1 - Math.exp(-dt * (this.pose === 'hold' || this.pose === 'cheer' || this.act ? 22 : 9));
     for (const key in T) c[key] = lerp(c[key], T[key], k);
     const r = this.rig; this.flinch = Math.max(0, this.flinch - dt * 3.5); this.hopT = Math.max(0, this.hopT - dt * 2.8);
     const hop = Math.sin(this.hopT * Math.PI) * 0.16, fl = this.flinch;
@@ -59,113 +60,260 @@ class Toon {
     r.body.position.y = c.by + hop; r.body.rotation.y = c.bry;
     const sq = c.sq * (1 - fl * 0.12); r.body.scale.set(1 / Math.sqrt(sq) * (1 + fl * 0.1), sq, 1 / Math.sqrt(sq) * (1 + fl * 0.1));
     this.talkT = Math.max(0, this.talkT - dt);
-    if (r.mouth) { const open = this.talkT > 0 ? 0.35 + Math.abs(Math.sin(this.t * 17)) * 0.9 + Math.abs(Math.sin(this.t * 7)) * 0.3 : 0.35; r.mouth.scale.y = lerp(r.mouth.scale.y, r.mouthBase * open / 0.35 * 0.35, 1 - Math.exp(-dt * 25)); }
+    if (r.mouth) { const open = this.talkT > 0 ? 0.55 + Math.abs(Math.sin(this.t * 17)) * 0.65 + Math.abs(Math.sin(this.t * 7)) * 0.2 : 1; r.mouth.scale.y = lerp(r.mouth.scale.y, r.mouthBase * open, 1 - Math.exp(-dt * 25)); }
     // blink
     if (r.eyes) { const b = (this.t % 3.7) < 0.12 ? 0.1 : 1; for (const e of r.eyes) e.scale.y = lerp(e.scale.y, b, 0.6); }
   }
 }
 
-// ------------------------------------------------------------------ Chồng Đác (hạt đác, nón xanh, tạp dề)
+// ------------------------------------------------------------------ shared Tết wardrobe textures (vẽ canvas 1 lần, dùng chung)
+const TEX = {};
+function canvasTex(key, W, H, draw, rep) {
+  if (TEX[key]) return TEX[key];
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'); draw(g, W, H);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  if (rep) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep[0], rep[1]); }
+  return (TEX[key] = t);
+}
+function maiFlower(g, x, y, r, col, core) {
+  g.fillStyle = col; for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2 - Math.PI / 2; g.beginPath(); g.ellipse(x + Math.cos(a) * r * 0.62, y + Math.sin(a) * r * 0.62, r * 0.5, r * 0.36, a, 0, Math.PI * 2); g.fill(); }
+  g.fillStyle = core; g.beginPath(); g.arc(x, y, r * 0.26, 0, Math.PI * 2); g.fill();
+}
+function cloud(g, x, y, s, col) {
+  g.strokeStyle = col; g.lineWidth = s * 0.13; g.lineCap = 'round';
+  g.beginPath(); g.arc(x, y, s * 0.42, Math.PI * 0.9, Math.PI * 2.15); g.stroke();
+  g.beginPath(); g.arc(x + s * 0.55, y + s * 0.08, s * 0.3, Math.PI * 1.05, Math.PI * 2.3); g.stroke();
+  g.beginPath(); g.arc(x - s * 0.5, y + s * 0.12, s * 0.24, Math.PI * 0.7, Math.PI * 1.9); g.stroke();
+  g.beginPath(); g.moveTo(x - s * 0.75, y + s * 0.32); g.quadraticCurveTo(x, y + s * 0.5, x + s * 0.85, y + s * 0.3); g.stroke();
+}
+// áo dài đỏ: hoa mai + mây vàng kim
+const aoTex = () => canvasTex('ao', 512, 512, (g, W, H) => {
+  const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, '#d81e24'); gr.addColorStop(1, '#b8121b'); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 2200; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '255,200,180' : '90,0,10'},0.05)`; g.fillRect(Math.random() * W, Math.random() * H, 2, 2); }
+  for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
+    const x = c * 128 + (r % 2 ? 64 : 0) + 32, y = r * 128 + 40;
+    if ((r + c) % 2) maiFlower(g, x % W, y, 26, '#f6c752', '#c8161d'); else cloud(g, x % W, y, 46, '#eab345');
+    g.fillStyle = '#f6c752'; g.beginPath(); g.arc((x + 60) % W, y + 52, 4, 0, Math.PI * 2); g.fill();
+  }
+}, [4, 2]);
+// viền gấu áo: sóng nước vàng
+const hemTex = () => canvasTex('hem', 512, 96, (g, W, H) => {
+  g.fillStyle = '#a80f18'; g.fillRect(0, 0, W, H); g.strokeStyle = '#f6c752'; g.lineWidth = 5;
+  for (const y of [8, H - 8]) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+  g.lineWidth = 4; for (let i = 0; i < 9; i++) for (let k = 0; k < 3; k++) { g.beginPath(); g.arc(i * 60 + 30, H - 14, 26 - k * 8, Math.PI, Math.PI * 2); g.stroke(); }
+}, [3, 1]);
+function apronTex(key, lines, bolt) {
+  return canvasTex(key, 512, 512, (g, W, H) => {
+    g.clearRect(0, 0, W, H);
+    // dáng tạp dề: yếm hẹp phía trên, thân rộng phía dưới
+    const path = () => { g.beginPath(); g.moveTo(W * 0.27, 0); g.lineTo(W * 0.73, 0); g.lineTo(W * 0.75, H * 0.2); g.quadraticCurveTo(W * 0.98, H * 0.24, W, H * 0.3); g.lineTo(W, H); g.lineTo(0, H); g.lineTo(0, H * 0.3); g.quadraticCurveTo(W * 0.02, H * 0.24, W * 0.25, H * 0.2); g.closePath(); };
+    path(); const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, '#3b6b47'); gr.addColorStop(1, '#2c5537'); g.fillStyle = gr; g.fill();
+    g.save(); path(); g.clip(); for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '255,255,255' : '0,20,0'},0.05)`; g.fillRect(Math.random() * W, Math.random() * H, 2, 2); } g.restore();
+    g.setLineDash([10, 8]); g.strokeStyle = '#a8c98a'; g.lineWidth = 3; g.save(); g.translate(W / 2, H / 2); g.scale(0.95, 0.96); g.translate(-W / 2, -H / 2); path(); g.stroke(); g.restore();
+    for (const x of [0.1, 0.56]) { g.beginPath(); g.roundRect(W * x, H * 0.66, W * 0.34, H * 0.26, 14); g.stroke(); }
+    g.setLineDash([]);
+    g.fillStyle = '#ffd23a'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.shadowColor = '#0006'; g.shadowBlur = 4;
+    if (lines) lines.forEach((l, i) => { g.font = `italic 900 ${i ? 64 : 70}px "Be Vietnam Pro", sans-serif`; g.fillText(l, W / 2, H * (0.37 + i * 0.15)); });
+    if (bolt) { g.beginPath(); const s = 1.4, x = W / 2, y = H * 0.4; g.moveTo(x + 14 * s, y - 52 * s); g.lineTo(x - 26 * s, y + 6 * s); g.lineTo(x - 2 * s, y + 6 * s); g.lineTo(x - 14 * s, y + 52 * s); g.lineTo(x + 28 * s, y - 10 * s); g.lineTo(x + 4 * s, y - 10 * s); g.closePath(); g.fill(); }
+  });
+}
+const flaskLabelTex = () => canvasTex('flabel', 512, 300, (g, W, H) => {
+  const gr = g.createRadialGradient(W / 2, H / 2, 40, W / 2, H / 2, W * 0.6); gr.addColorStop(0, '#f3e2b8'); gr.addColorStop(1, '#c79a5c'); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 1800; i++) { g.fillStyle = 'rgba(90,50,10,0.07)'; g.fillRect(Math.random() * W, Math.random() * H, 2, 2); }
+  g.strokeStyle = '#7a4a1e'; g.lineWidth = 5; g.strokeRect(8, 8, W - 16, H - 16);
+  g.fillStyle = '#4a2810'; g.font = '900 40px "Courier New", monospace'; g.textBaseline = 'top';
+  [['E211', 'E202'], ['E211', 'E202'], ['E202', 'E220'], ['E350', 'E330']].forEach((r, i) => { g.fillText(r[0], 26, 26 + i * 64); g.fillText(r[1], 146, 26 + i * 64); });
+  g.strokeStyle = '#5a3414'; g.lineWidth = 3;
+  const hex = (x, y, r) => { g.beginPath(); for (let k = 0; k <= 6; k++) { const a = k / 6 * Math.PI * 2 + Math.PI / 6; g[k ? 'lineTo' : 'moveTo'](x + Math.cos(a) * r, y + Math.sin(a) * r); } g.stroke(); };
+  hex(330, 90, 30); hex(382, 120, 30); hex(330, 200, 26); g.beginPath(); g.moveTo(408, 105); g.lineTo(460, 80); g.moveTo(356, 210); g.lineTo(420, 236); g.stroke();
+  g.font = '700 22px "Courier New", monospace'; g.fillText('C7H5NaO2', 300, 20); g.fillText('HẠN: MÃI MÃI', 300, 250);
+});
+
+// ------------------------------------------------------------------ face kit
+const ZV = new THREE.Vector3(0, 0, 1);
+function onHead(head, obj, rx, ry, rz, cy, x, y, lift = 0) {
+  const z = onFace(rx, ry, rz, x, y, 0) + lift;
+  obj.position.set(x, cy + y, z);
+  const n = new THREE.Vector3(x / (rx * rx), y / (ry * ry), Math.max(0.001, z) / (rz * rz)).normalize();
+  obj.quaternion.setFromUnitVectors(ZV, n); head.add(obj); return obj;
+}
+function bigEye(r, iris = '#4a2a18') {
+  const e = new THREE.Group();
+  e.add(ball(vinyl('#1b120d', { roughness: 0.12, clearcoat: 1 }), r, 0, 0, 0, 0.92, 1.12, 0.42));
+  e.add(ball(vinyl(iris, { roughness: 0.2, clearcoat: 1 }), r * 0.62, 0, -r * 0.32, r * 0.18, 1, 0.55, 0.3));
+  const hl = new THREE.MeshBasicMaterial({ color: '#ffffff' });
+  e.add(ball(hl, r * 0.34, r * 0.3, r * 0.42, r * 0.36, 1, 1.1, 0.4)); e.add(ball(hl, r * 0.16, -r * 0.34, -r * 0.2, r * 0.38, 1, 1, 0.4));
+  return e;
+}
+function happyEye(r) { // mắt cười ^^
+  const e = new THREE.Group(); const m = new THREE.Mesh(new THREE.TorusGeometry(r, r * 0.26, 8, 18, Math.PI), vinyl('#2a1710', { roughness: 0.3 }));
+  m.scale.z = 0.5; e.add(m); return e;
+}
+function brow(r, rot, col = '#4a2a18', thick = 0.22) { const b = new THREE.Group(); const m = new THREE.Mesh(new THREE.TorusGeometry(r, r * thick, 6, 14, Math.PI * 0.62), vinyl(col, { roughness: 0.5 })); m.rotation.z = Math.PI * 0.19 + rot; m.scale.z = 0.5; b.add(m); return b; }
+function smile(w, h, lip = '#7a1a22') { // miệng cười há: nửa đĩa + lưỡi + răng
+  const g = new THREE.Group();
+  const shape = new THREE.Shape(); shape.moveTo(-w, 0); shape.quadraticCurveTo(0, h * 0.25, w, 0); shape.bezierCurveTo(w * 0.8, -h * 1.15, -w * 0.8, -h * 1.15, -w, 0);
+  g.add(new THREE.Mesh(new THREE.ShapeGeometry(shape, 16), new THREE.MeshStandardMaterial({ color: lip, roughness: 0.5 })));
+  const tg = new THREE.Shape(); tg.moveTo(-w * 0.55, -h * 0.62); tg.bezierCurveTo(-w * 0.4, -h * 0.2, w * 0.4, -h * 0.2, w * 0.55, -h * 0.62); tg.bezierCurveTo(w * 0.4, -h * 0.9, -w * 0.4, -h * 0.9, -w * 0.55, -h * 0.62);
+  const t = new THREE.Mesh(new THREE.ShapeGeometry(tg, 12), new THREE.MeshStandardMaterial({ color: '#ff7a8a', roughness: 0.5 })); t.position.z = 0.002; g.add(t);
+  const tt = new THREE.Shape(); tt.moveTo(-w * 0.78, -h * 0.02); tt.quadraticCurveTo(0, h * 0.2, w * 0.78, -h * 0.02); tt.lineTo(w * 0.7, -h * 0.2); tt.quadraticCurveTo(0, -h * 0.05, -w * 0.7, -h * 0.2); tt.closePath();
+  const te = new THREE.Mesh(new THREE.ShapeGeometry(tt, 12), new THREE.MeshBasicMaterial({ color: '#fffaf2' })); te.position.z = 0.003; g.add(te);
+  return g;
+}
+function blush(r) { return ball(new THREE.MeshStandardMaterial({ color: '#ff8fa0', roughness: 0.8, transparent: true, opacity: 0.55, depthWrite: false }), r, 0, 0, 0, 1.3, 0.75, 0.25); }
+function hand(mat, r) { const h = new THREE.Group(); h.add(ball(mat, r, 0, 0, 0, 1, 1.05, 0.85)); h.add(ball(mat, r * 0.45, r * 0.75, r * 0.35, r * 0.25, 0.9, 1.2, 0.8)); return h; }
+function sleeve(arm, len, r, cuffY) {
+  const s = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 6, 16), vinyl('#ffffff', { map: aoTex(), roughness: 0.45, clearcoat: 0.5 })); s.position.y = -len / 2 - r * 0.2; arm.add(s);
+  const cuff = new THREE.Mesh(new THREE.TorusGeometry(r * 1.02, r * 0.26, 8, 20), new THREE.MeshStandardMaterial({ color: '#f2b93b', metalness: 0.7, roughness: 0.3 })); cuff.rotation.x = Math.PI / 2; cuff.position.y = cuffY; arm.add(cuff);
+}
+const goldTrim = () => new THREE.MeshStandardMaterial({ color: '#f2b93b', metalness: 0.75, roughness: 0.28, emissive: '#3a2200', emissiveIntensity: 0.3 });
+
+// ------------------------------------------------------------------ Chồng Đác (hạt đác: đầu trắng ngọc, khăn đóng, áo dài đỏ, tạp dề xanh)
 export function makeChongDac() {
   const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
-  const cream = vinyl('#f7eed6', { roughness: 0.28, clearcoat: 1, sheenColor: new THREE.Color('#fff8e0') });
-  const shirt = vinyl('#a8dc8e'), apron = vinyl('#1d6b3f', { roughness: 0.55, clearcoat: 0.4 }), shorts = matte('#33403a'), shoe = vinyl('#7a4a28'), green = vinyl('#1f8f4d'), pink = vinyl('#ff9eb0', { roughness: 0.6, clearcoat: 0.2 });
-  const legL = limb(body, -0.075, 0.2, 0), legR = limb(body, 0.075, 0.2, 0);
-  for (const lg of [legL, legR]) { const th = cap(0.055, 0.07, shorts); th.position.y = -0.07; lg.add(th); lg.add(ball(shoe, 0.065, 0, -0.165, 0.025, 1, 0.6, 1.45)); }
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.175, 0.26, 28), shirt); torso.position.y = 0.33; body.add(torso);
-  body.add(ball(shirt, 0.15, 0, 0.45, 0, 1, 0.35, 1));
-  const ap = new THREE.Mesh(new THREE.CylinderGeometry(0.157, 0.183, 0.22, 24, 1, true, -1.0, 2.0), apron); ap.material.side = THREE.DoubleSide; ap.position.y = 0.31; body.add(ap);
-  { const tex = labelTex(['VỊ NHÀ', 'MÁT LÀNH'], '#1d6b3f', '#ffe27a', 256, 128); const lb = new THREE.Mesh(new THREE.CylinderGeometry(0.186, 0.19, 0.1, 24, 1, true, -0.7, 1.4), new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.6 })); lb.position.y = 0.3; body.add(lb); }
+  const pearl = new THREE.MeshPhysicalMaterial({ color: '#fff4ec', roughness: 0.26, clearcoat: 1, clearcoatRoughness: 0.12, sheen: 1, sheenRoughness: 0.4, sheenColor: new THREE.Color('#ffd2c8'), emissive: '#40201a', emissiveIntensity: 0.07 });
+  const ao = vinyl('#ffffff', { map: aoTex(), roughness: 0.45, clearcoat: 0.5 }), pants = vinyl('#3a2622', { roughness: 0.6, clearcoat: 0.2 }), shoe = vinyl('#7a4628', { roughness: 0.35 }), black = vinyl('#1c1716', { roughness: 0.42 }), hair = vinyl('#4a2c1c', { roughness: 0.42 });
+  // chân
+  const legL = limb(body, -0.08, 0.17, 0), legR = limb(body, 0.08, 0.17, 0);
+  for (const lg of [legL, legR]) { const th = cap(0.05, 0.06, pants); th.position.y = -0.06; lg.add(th); lg.add(ball(shoe, 0.068, 0, -0.14, 0.028, 1, 0.62, 1.5)); lg.add(mesh(new THREE.CylinderGeometry(0.06, 0.066, 0.02, 16), vinyl('#4a2a18'), 0, -0.175, 0.03, 1, 1, 1.45)); }
+  // áo dài (tiện tròn) + gấu áo + cổ áo
+  const prof = [[0.001, 0.12], [0.212, 0.12], [0.205, 0.14], [0.19, 0.22], [0.175, 0.31], [0.166, 0.38], [0.156, 0.43], [0.125, 0.47], [0.07, 0.496], [0.001, 0.5]].map(([r, y]) => new THREE.Vector2(r, y));
+  const aoM = new THREE.Mesh(new THREE.LatheGeometry(prof, 40), ao); body.add(aoM);
+  const hem = new THREE.Mesh(new THREE.CylinderGeometry(0.205, 0.213, 0.05, 40, 1, true), vinyl('#ffffff', { map: hemTex(), roughness: 0.45 })); hem.position.y = 0.145; body.add(hem);
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.086, 0.05, 24), goldTrim()); collar.position.y = 0.5; body.add(collar);
+  // tạp dề xanh có chữ
+  const apronMat = new THREE.MeshStandardMaterial({ map: apronTex('apron-cd', ['VỊ NHÀ', 'MÁT LÀNH']), roughness: 0.75, alphaTest: 0.5, side: THREE.DoubleSide });
+  const apron = new THREE.Mesh(new THREE.CylinderGeometry(0.163, 0.214, 0.31, 32, 1, true, -0.95, 1.9), apronMat); apron.position.y = 0.29; body.add(apron);
+  const strap = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.011, 6, 24), vinyl('#2c5537', { roughness: 0.7 })); strap.position.set(0, 0.47, 0.005); strap.rotation.x = Math.PI / 2 - 0.35; body.add(strap);
+  // tay áo + bàn tay
   const armL = limb(body, -0.165, 0.43, 0), armR = limb(body, 0.165, 0.43, 0);
-  for (const a of [armL, armR]) { const u = cap(0.042, 0.11, shirt); u.position.y = -0.08; a.add(u); a.add(ball(cream, 0.055, 0, -0.19, 0)); }
-  const head = limb(body, 0, 0.44, 0);
-  const rx = 0.27, ry = 0.3, rz = 0.25, hy = 0.25;
-  head.add(ball(cream, 1, 0, hy, 0, rx, ry, rz));
-  const eyes = [eye(head, -0.09, hy + 0.02, onFace(rx, ry, rz, 0.09, 0.02, -0.005), 0.042), eye(head, 0.09, hy + 0.02, onFace(rx, ry, rz, 0.09, 0.02, -0.005), 0.042)];
-  for (const s of [-1, 1]) head.add(ball(pink, 0.05, s * 0.16, hy - 0.06, onFace(rx, ry, rz, 0.16, -0.06, -0.012), 1, 0.62, 0.3));
-  const mouth = ball(vinyl('#8a2433', { roughness: 0.4 }), 0.048, 0, hy - 0.09, onFace(rx, ry, rz, 0, -0.09, -0.012), 1, 0.35, 0.35); head.add(mouth);
-  const capTop = new THREE.Mesh(new THREE.SphereGeometry(0.262, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2), green); capTop.position.set(0, hy + 0.08, -0.01); capTop.scale.set(1.04, 0.78, 1.02); capTop.rotation.x = -0.18; head.add(capTop);
-  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.2, 0.022, 28, 1, false, -Math.PI / 2, Math.PI), green); brim.position.set(0, hy + 0.1, 0.12); brim.rotation.x = 0.22; brim.scale.z = 1.25; head.add(brim);
-  head.add(ball(vinyl('#ffd23a'), 0.03, 0, hy + 0.28, -0.03));
-  const rig = { body, head, armL, armR, legL, legR, mouth, mouthBase: mouth.scale.y, eyes };
+  for (const a of [armL, armR]) { sleeve(a, 0.1, 0.05, -0.17); const h = hand(pearl, 0.052); h.position.y = -0.215; a.add(h); }
+  // đầu hạt đác (bánh bao) + tóc + khăn đóng
+  const head = limb(body, 0, 0.48, 0);
+  const rx = 0.275, ry = 0.255, rz = 0.25, hy = 0.235;
+  const hp = []; for (let i = 0; i <= 20; i++) { const a = -Math.PI / 2 + i / 20 * Math.PI, r = Math.cos(a) * (1 + (a < 0 ? 0.05 * Math.sin(-a * 2) : 0)); hp.push(new THREE.Vector2(Math.max(0.001, r), Math.sin(a))); }
+  const skull = new THREE.Mesh(new THREE.LatheGeometry(hp, 40), pearl); skull.position.y = hy; skull.scale.set(rx, ry, rz); head.add(skull);
+  const hairCap = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16, 0, Math.PI * 2, 0, Math.PI * 0.5), hair); hairCap.position.set(0, hy + 0.025, -0.012); hairCap.rotation.x = -0.5; hairCap.scale.set(rx * 1.035, ry * 0.97, rz * 1.04); head.add(hairCap);
+  for (let i = 0; i < 7; i++) { const x = -0.2 + i * 0.066; const f = ball(hair, 0.06, 0, 0, 0, 1, 0.62, 0.55); onHead(head, f, rx, ry, rz, hy, x, 0.155 - Math.abs(x) * 0.25, -0.012); f.rotateZ(-x * 1.4); }
+  for (const s of [-1, 1]) { const sb = ball(hair, 0.05, s * 0.255, hy + 0.06, 0.02, 0.6, 1.4, 0.9); head.add(sb); }
+  const khan = new THREE.Group(); khan.position.set(0, hy + 0.17, -0.018); khan.rotation.x = -0.12; head.add(khan);
+  khan.add(mesh(new THREE.CylinderGeometry(0.232, 0.25, 0.11, 40), black, 0, 0.05, 0));
+  for (let i = 0; i < 4; i++) { const t = new THREE.Mesh(new THREE.TorusGeometry(0.247 - i * 0.005, 0.03, 10, 44), black); t.rotation.x = Math.PI / 2; t.rotation.y = (i % 2 ? 1 : -1) * 0.06; t.position.y = i * 0.03; khan.add(t); }
+  khan.add(mesh(new THREE.CylinderGeometry(0.222, 0.232, 0.02, 40), black, 0, 0.108, 0));
+  for (const s of [-1, 1]) { const fold = new THREE.Mesh(new THREE.CapsuleGeometry(0.022, 0.11, 4, 10), vinyl('#2a2422', { roughness: 0.4 })); fold.position.set(s * 0.03, 0.05, 0.245); fold.rotation.z = s * 0.75; fold.scale.z = 0.5; khan.add(fold); }
+  // mặt
+  const eyes = [onHead(head, bigEye(0.048), rx, ry, rz, hy, -0.095, 0.02, -0.006), onHead(head, bigEye(0.048), rx, ry, rz, hy, 0.095, 0.02, -0.006)];
+  for (const s of [-1, 1]) { const b = onHead(head, brow(0.04, 0), rx, ry, rz, hy, s * 0.1, 0.1, 0.004); if (s < 0) b.scale.x = -1; onHead(head, blush(0.045), rx, ry, rz, hy, s * 0.17, -0.055, 0.003); }
+  onHead(head, ball(pearl, 0.022, 0, 0, 0, 1.1, 0.8, 0.8), rx, ry, rz, hy, 0, -0.035, -0.004);
+  const mouth = onHead(head, smile(0.07, 0.07), rx, ry, rz, hy, 0, -0.09, 0.011);
+  const rig = { body, head, armL, armR, legL, legR, mouth, mouthBase: 1, eyes };
   return new Toon(root, rig, 'cd');
 }
 
-// ------------------------------------------------------------------ Vợ Chè (thân ly chè, tóc búi, hoa trắng)
+// ------------------------------------------------------------------ Vợ Chè (thân ly chè mặc áo đỏ, tóc búi cài hoa mai, mắt cười)
 export function makeVoChe() {
   const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
-  const skin = vinyl('#ffe2cc', { roughness: 0.35 }), hair = vinyl('#5b3420', { roughness: 0.45 }), green = vinyl('#1f8f4d'), white = vinyl('#ffffff', { roughness: 0.3 }), pink = vinyl('#ff9eb0', { roughness: 0.6, clearcoat: 0.2 });
-  const legL = limb(body, -0.06, 0.13, 0), legR = limb(body, 0.06, 0.13, 0);
-  for (const lg of [legL, legR]) { const th = cap(0.035, 0.06, skin); th.position.y = -0.05; lg.add(th); lg.add(ball(green, 0.05, 0, -0.115, 0.02, 1, 0.6, 1.35)); }
-  // the cup: glass shell + layered chè (thạch xanh, đác rim, nước cốt dừa)
-  const layers = [['#69c25a', 0.12, 0.2, 0.152, 0.163], ['#b9783a', 0.2, 0.31, 0.163, 0.18], ['#fff3d8', 0.31, 0.43, 0.18, 0.196]];
-  for (const [c, y0, y1, rb, rt] of layers) { const m = new THREE.Mesh(new THREE.CylinderGeometry(rt - 0.012, rb - 0.012, y1 - y0, 28), vinyl(c, { roughness: 0.3 })); m.position.y = (y0 + y1) / 2; body.add(m); }
-  for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2 + 0.3; body.add(ball(vinyl('#fff6dc', { roughness: 0.15 }), 0.03, Math.sin(a) * 0.15, 0.24 + (i % 3) * 0.022, Math.cos(a) * 0.15, 0.8, 1.1, 0.8)); }
-  const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.205, 0.158, 0.35, 32, 1, true), new THREE.MeshPhysicalMaterial({ color: '#eaf8ff', transparent: true, opacity: 0.3, roughness: 0.05, clearcoat: 1, side: THREE.DoubleSide, depthWrite: false }));
-  glass.position.y = 0.285; glass.renderOrder = 2; body.add(glass);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.205, 0.016, 10, 36), white); rim.rotation.x = Math.PI / 2; rim.position.y = 0.46; body.add(rim);
-  const straw = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.42, 10), vinyl('#ff4a5a')); straw.position.set(0.12, 0.62, -0.06); straw.rotation.z = -0.35; body.add(straw);
-  const armL = limb(body, -0.2, 0.42, 0), armR = limb(body, 0.2, 0.42, 0);
-  for (const a of [armL, armR]) { const u = cap(0.03, 0.12, skin); u.position.y = -0.08; a.add(u); a.add(ball(skin, 0.042, 0, -0.18, 0)); }
-  const head = limb(body, 0, 0.45, 0);
-  const rx = 0.23, ry = 0.235, rz = 0.215, hy = 0.21;
+  const skin = vinyl('#ffe6d6', { roughness: 0.32, sheen: 0.8, sheenColor: new THREE.Color('#ffc8b8') }), hair = vinyl('#5a3420', { roughness: 0.38 }), shoe = vinyl('#7a4628', { roughness: 0.35 });
+  const legL = limb(body, -0.065, 0.12, 0), legR = limb(body, 0.065, 0.12, 0);
+  for (const lg of [legL, legR]) { const th = cap(0.04, 0.05, skin); th.position.y = -0.045; lg.add(th); lg.add(ball(shoe, 0.055, 0, -0.1, 0.022, 1, 0.62, 1.45)); }
+  // thân ly: tiện tròn, áo đỏ hoa mai
+  const prof = [[0.001, 0.08], [0.135, 0.08], [0.15, 0.1], [0.172, 0.25], [0.198, 0.43], [0.2, 0.445]].map(([r, y]) => new THREE.Vector2(r, y));
+  const cup = new THREE.Mesh(new THREE.LatheGeometry(prof, 40), vinyl('#ffffff', { map: aoTex(), roughness: 0.42, clearcoat: 0.6 })); body.add(cup);
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.151, 0.14, 0.035, 40, 1, true), vinyl('#ffffff', { map: hemTex(), roughness: 0.45 })); base.position.y = 0.105; body.add(base);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.203, 0.024, 12, 48), vinyl('#fff8ee', { roughness: 0.25 })); rim.rotation.x = Math.PI / 2; rim.position.y = 0.45; body.add(rim);
+  body.add(mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.012, 40), vinyl('#c8161d', { roughness: 0.5 }), 0, 0.452, 0));
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.078, 0.05, 24), goldTrim()); collar.position.y = 0.475; body.add(collar);
+  const apronMat = new THREE.MeshStandardMaterial({ map: apronTex('apron-vc', null, true), roughness: 0.75, alphaTest: 0.5, side: THREE.DoubleSide });
+  const apron = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.163, 0.3, 32, 1, true, -0.85, 1.7), apronMat); apron.position.y = 0.27; body.add(apron);
+  // tay
+  const armL = limb(body, -0.2, 0.41, 0), armR = limb(body, 0.2, 0.41, 0);
+  for (const a of [armL, armR]) { sleeve(a, 0.09, 0.042, -0.15); const h = hand(skin, 0.046); h.position.y = -0.195; a.add(h); }
+  // đầu
+  const head = limb(body, 0, 0.47, 0);
+  const rx = 0.235, ry = 0.215, rz = 0.21, hy = 0.2;
   head.add(ball(skin, 1, 0, hy, 0, rx, ry, rz));
-  const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.245, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.52), hair); hairCap.position.set(0, hy + 0.02, -0.02); hairCap.rotation.x = -0.42; head.add(hairCap);
-  head.add(ball(hair, 0.11, 0, hy + 0.2, -0.13));
-  const band = new THREE.Mesh(new THREE.TorusGeometry(0.232, 0.022, 10, 40), green); band.position.set(0, hy + 0.06, -0.02); band.rotation.x = Math.PI / 2 - 0.55; head.add(band);
-  for (const [fx, fy, fz] of [[0.12, hy + 0.2, -0.04], [0.06, hy + 0.27, -0.1], [-0.1, hy + 0.23, -0.05]]) {
-    const f = new THREE.Group(); f.position.set(fx, fy, fz); head.add(f);
-    for (let p = 0; p < 5; p++) { const a = p / 5 * Math.PI * 2; f.add(ball(white, 0.028, Math.cos(a) * 0.03, Math.sin(a) * 0.03, 0, 1, 1, 0.5)); }
-    f.add(ball(vinyl('#ffcf3a'), 0.017, 0, 0, 0.01));
-  }
-  const eyes = [eye(head, -0.08, hy + 0.0, onFace(rx, ry, rz, 0.08, 0, -0.004), 0.038), eye(head, 0.08, hy + 0.0, onFace(rx, ry, rz, 0.08, 0, -0.004), 0.038)];
-  for (const s of [-1, 1]) head.add(ball(pink, 0.04, s * 0.135, hy - 0.06, onFace(rx, ry, rz, 0.135, -0.06, -0.01), 1, 0.6, 0.3));
-  const mouth = ball(vinyl('#c2384a', { roughness: 0.4 }), 0.038, 0, hy - 0.085, onFace(rx, ry, rz, 0, -0.085, -0.01), 1, 0.35, 0.35); head.add(mouth);
-  const rig = { body, head, armL, armR, legL, legR, mouth, mouthBase: mouth.scale.y, eyes };
+  const hairCap = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 18, 0, Math.PI * 2, 0, Math.PI * 0.58), hair); hairCap.position.set(0, hy + 0.012, -0.018); hairCap.rotation.x = -0.75; hairCap.scale.set(rx * 1.05, ry * 1.05, rz * 1.06); head.add(hairCap);
+  // mái rẽ ngôi + 2 lọn mai
+  for (const [x, y, s, r] of [[-0.06, 0.14, 1.25, 0.5], [0.07, 0.15, 1.1, -0.5], [-0.15, 0.08, 0.9, 0.9], [0.16, 0.08, 0.9, -0.9]]) { const f = ball(hair, 0.065, 0, 0, 0, s, 0.5, 0.5); onHead(head, f, rx, ry, rz, hy, x, y, -0.014); f.rotateZ(r); }
+  const bun = new THREE.Group(); bun.position.set(0, hy + 0.215, -0.06); head.add(bun);
+  bun.add(ball(hair, 0.1, 0, 0, 0, 1, 0.85, 1)); const bt = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.03, 8, 24), hair); bt.rotation.x = Math.PI / 2; bt.position.y = -0.04; bun.add(bt);
+  const flower = new THREE.Group(); flower.position.set(0.085, 0.01, 0.05); flower.rotation.set(0.2, 0.7, 0.2); bun.add(flower);
+  const petal = vinyl('#ffcc2e', { roughness: 0.3 });
+  for (let p = 0; p < 5; p++) { const a = p / 5 * Math.PI * 2; flower.add(ball(petal, 0.034, Math.cos(a) * 0.036, Math.sin(a) * 0.036, 0, 1, 0.8, 0.32)); }
+  flower.add(ball(vinyl('#ff8a1c'), 0.017, 0, 0, 0.012)); for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; flower.add(ball(vinyl('#c0501a'), 0.005, Math.cos(a) * 0.022, Math.sin(a) * 0.022, 0.016)); }
+  // mặt cười
+  const eyes = [onHead(head, happyEye(0.036), rx, ry, rz, hy, -0.085, 0.01, 0.002), onHead(head, happyEye(0.036), rx, ry, rz, hy, 0.085, 0.01, 0.002)];
+  for (const s of [-1, 1]) { const b = onHead(head, brow(0.035, 0, '#5a3420', 0.18), rx, ry, rz, hy, s * 0.088, 0.075, 0.004); if (s < 0) b.scale.x = -1; onHead(head, blush(0.04), rx, ry, rz, hy, s * 0.145, -0.05, -0.003); }
+  const mouth = onHead(head, smile(0.062, 0.068, '#8a1a26'), rx, ry, rz, hy, 0, -0.07, 0.002);
+  const rig = { body, head, armL, armR, legL, legR, mouth, mouthBase: 1, eyes };
   return new Toon(root, rig, 'vc');
 }
 
-// ------------------------------------------------------------------ Chúa Tể Chất Bảo Quản (lọ thủy tinh, vương miện, bom)
+// ------------------------------------------------------------------ Chúa Tể Chất Bảo Quản (bình cầu hồng, nước tím xoáy xanh, nhãn E-codes, nút bần + vương miện)
 export function makeChuaTe() {
   const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
-  const black = vinyl('#141414', { roughness: 0.3 }), glove = vinyl('#ffffff', { roughness: 0.35 }), gold = new THREE.MeshStandardMaterial({ color: '#ffc93a', metalness: 1, roughness: 0.22, emissive: '#3a2400' });
-  const legL = limb(body, -0.11, 0.17, 0), legR = limb(body, 0.11, 0.17, 0);
-  for (const lg of [legL, legR]) { const th = cap(0.03, 0.12, black); th.position.y = -0.08; lg.add(th); lg.add(ball(glove, 0.06, 0, -0.165, 0.03, 1.2, 0.7, 1.5)); }
-  const by = 0.45, R = 0.31;
-  const liquidMat = new THREE.MeshPhysicalMaterial({ color: '#8b3dff', emissive: '#4a12a8', emissiveIntensity: 0.7, roughness: 0.2, clearcoat: 1 });
-  const liquid = new THREE.Mesh(new THREE.SphereGeometry(R - 0.03, 32, 20, 0, Math.PI * 2, Math.PI * 0.33, Math.PI * 0.67), liquidMat); liquid.position.y = by; body.add(liquid);
-  const surfR = (R - 0.03) * Math.sin(Math.PI * 0.33), surfY = (R - 0.03) * Math.cos(Math.PI * 0.33);
-  const surfMat = new THREE.MeshStandardMaterial({ color: '#8dff4a', emissive: '#3fbf10', emissiveIntensity: 0.9, roughness: 0.3, side: THREE.DoubleSide });
-  const surf = new THREE.Mesh(new THREE.CircleGeometry(surfR, 32), surfMat); surf.rotation.x = -Math.PI / 2; surf.position.y = by + surfY; body.add(surf);
-  const bubbles = []; for (let i = 0; i < 7; i++) { const b = ball(new THREE.MeshBasicMaterial({ color: '#d8b8ff', transparent: true, opacity: 0.8 }), 0.018 + Math.random() * 0.02, (Math.random() - 0.5) * 0.3, by - 0.2, (Math.random() - 0.5) * 0.2); b.userData.sp = 0.08 + Math.random() * 0.1; b.userData.ph = Math.random(); body.add(b); bubbles.push(b); }
-  const glassMat = new THREE.MeshPhysicalMaterial({ color: '#dff4ff', transparent: true, opacity: 0.26, roughness: 0.04, clearcoat: 1, clearcoatRoughness: 0.05, depthWrite: false, emissive: '#ffffff', emissiveIntensity: 0 });
+  const rubber = vinyl('#1d1824', { roughness: 0.3 }), glove = vinyl('#ffffff', { roughness: 0.35 }), gold = new THREE.MeshStandardMaterial({ color: '#ffc93a', metalness: 1, roughness: 0.22, emissive: '#3a2400' });
+  const legL = limb(body, -0.11, 0.22, 0), legR = limb(body, 0.11, 0.22, 0);
+  for (const lg of [legL, legR]) {
+    for (let k = 0; k < 4; k++) lg.add(ball(rubber, 0.034, 0, -0.03 - k * 0.042, 0, 1, 0.75, 1));
+    lg.add(ball(vinyl('#121014', { roughness: 0.18, clearcoat: 1 }), 0.075, 0, -0.19, 0.035, 1.15, 0.62, 1.5));
+  }
+  const by = 0.5, R = 0.3;
+  // nước tím + dải xanh xoáy + bọt
+  const liquidMat = new THREE.MeshPhysicalMaterial({ color: '#c93cff', emissive: '#7a14c8', emissiveIntensity: 0.55, roughness: 0.15, clearcoat: 1 });
+  const liquid = new THREE.Mesh(new THREE.SphereGeometry(R - 0.025, 36, 22, 0, Math.PI * 2, Math.PI * 0.26, Math.PI * 0.74), liquidMat); liquid.position.y = by; body.add(liquid);
+  const surfR = (R - 0.025) * Math.sin(Math.PI * 0.26), surfY = (R - 0.025) * Math.cos(Math.PI * 0.26);
+  const surfMat = new THREE.MeshStandardMaterial({ color: '#e07aff', emissive: '#8a2ad8', emissiveIntensity: 0.6, roughness: 0.3, side: THREE.DoubleSide });
+  const surf = new THREE.Mesh(new THREE.CircleGeometry(surfR, 36), surfMat); surf.rotation.x = -Math.PI / 2; surf.position.y = by + surfY; body.add(surf);
+  const swirlMat = new THREE.MeshStandardMaterial({ color: '#8dff4a', emissive: '#3fbf10', emissiveIntensity: 0.9, roughness: 0.3 });
+  const swirl = new THREE.Group(); swirl.position.y = by + 0.02; body.add(swirl);
+  for (const [r, tilt, y] of [[0.22, 0.35, 0.06], [0.17, -0.5, -0.05]]) { const t = new THREE.Mesh(new THREE.TorusGeometry(r, 0.028, 8, 48, Math.PI * 1.4), swirlMat); t.rotation.set(Math.PI / 2 + tilt, 0, 0); t.position.y = y; swirl.add(t); }
+  const bubbleMat = new THREE.MeshPhysicalMaterial({ color: '#ffe6ff', roughness: 0.05, clearcoat: 1, transparent: true, opacity: 0.85 });
+  const bubbles = []; for (let i = 0; i < 12; i++) { const b = ball(bubbleMat, 0.016 + Math.random() * 0.022, (Math.random() - 0.5) * 0.34, by - 0.2, (Math.random() - 0.5) * 0.24); b.userData.sp = 0.07 + Math.random() * 0.1; b.userData.ph = Math.random(); body.add(b); bubbles.push(b); }
+  for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; body.add(ball(bubbleMat, 0.02 + (i % 3) * 0.008, Math.cos(a) * surfR * 0.8, by + surfY + 0.012, Math.sin(a) * surfR * 0.8)); }
+  // bình thủy tinh hồng ánh cầu vồng
+  const glassMat = new THREE.MeshPhysicalMaterial({ color: '#ffc8f4', transparent: true, opacity: 0.3, roughness: 0.03, clearcoat: 1, clearcoatRoughness: 0.04, iridescence: 0.7, iridescenceIOR: 1.4, depthWrite: false, emissive: '#ffffff', emissiveIntensity: 0, side: THREE.DoubleSide });
   const glass = ball(glassMat, R, 0, by, 0); glass.renderOrder = 3; body.add(glass);
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.13, 0.12, 24, 1, true), glassMat); neck.position.y = by + R + 0.02; neck.renderOrder = 3; body.add(neck);
-  const cork = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.083, 0.1, 20), vinyl('#a8743e', { roughness: 0.8, clearcoat: 0.1 })); cork.position.y = by + R + 0.1; body.add(cork);
-  const crown = new THREE.Group(); crown.position.y = by + R + 0.16; crown.rotation.z = 0.12; body.add(crown);
-  crown.add(new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.105, 0.06, 20, 1, true), gold));
-  for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; const sp = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.08, 8), gold); sp.position.set(Math.sin(a) * 0.115, 0.06, Math.cos(a) * 0.115); crown.add(sp); crown.add(ball(vinyl('#ff2a3a', { roughness: 0.1 }), 0.016, Math.sin(a) * 0.12, 0.0, Math.cos(a) * 0.12)); }
-  // angry face painted on the glass
-  const glowEye = new THREE.MeshStandardMaterial({ color: '#fff27a', emissive: '#ffd21a', emissiveIntensity: 1.6 });
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.17, 28, 1, true), glassMat); neck.position.y = by + R + 0.04; neck.renderOrder = 3; body.add(neck);
+  const lip = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.018, 10, 32), new THREE.MeshPhysicalMaterial({ color: '#ffe0fa', roughness: 0.05, clearcoat: 1, transparent: true, opacity: 0.7 })); lip.rotation.x = Math.PI / 2; lip.position.y = by + R + 0.125; body.add(lip);
+  const hl = new THREE.Mesh(new THREE.SphereGeometry(R * 1.003, 24, 12, Math.PI * 0.55, 0.35, Math.PI * 0.18, Math.PI * 0.3), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.45, depthWrite: false })); hl.position.y = by; hl.renderOrder = 4; hl.visible = false;
+  // nhãn giấy cũ E-codes
+  const lab = new THREE.Mesh(new THREE.SphereGeometry(R + 0.005, 32, 12, Math.PI / 2 - 0.58, 1.16, Math.PI * 0.63, Math.PI * 0.21), new THREE.MeshStandardMaterial({ map: flaskLabelTex(), roughness: 0.85 })); lab.position.y = by; body.add(lab);
+  // mặt ác: mắt vàng phát sáng, mày nhíu, cười nham hiểm
+  const glowEye = new THREE.MeshStandardMaterial({ color: '#fff27a', emissive: '#ffd21a', emissiveIntensity: 1.7 });
   const eyes = [];
   for (const s of [-1, 1]) {
-    const e = new THREE.Group(); e.position.set(s * 0.1, by + 0.08, onFace(R, R, R, 0.1, 0.08, 0.006)); body.add(e); eyes.push(e);
-    e.add(ball(glowEye, 0.05, 0, 0, 0, 1.25, 0.75, 0.35)); e.add(ball(new THREE.MeshBasicMaterial({ color: '#d0101a' }), 0.02, -s * 0.008, -0.005, 0.016));
-    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.03, 0.02), black); brow.position.set(s * 0.1, by + 0.155, onFace(R, R, R, 0.1, 0.155, 0.012)); brow.rotation.z = s * 0.45; body.add(brow);
+    const e = new THREE.Group(); onHead(body, e, R, R, R, by, s * 0.105, 0.09, 0.004); eyes.push(e);
+    const ey = ball(glowEye, 0.055, 0, 0, 0, 1.3, 0.62, 0.3); ey.rotation.z = s * 0.38; e.add(ey);
+    e.add(ball(new THREE.MeshBasicMaterial({ color: '#3a0a10' }), 0.018, -s * 0.012, -0.004, 0.014, 0.8, 1.3, 0.5));
+    const bwg = onHead(body, new THREE.Group(), R, R, R, by, s * 0.1, 0.165, 0.012);
+    const bw = new THREE.Mesh(new THREE.CapsuleGeometry(0.018, 0.11, 4, 8), vinyl('#3a1250', { roughness: 0.4 })); bw.rotation.z = Math.PI / 2 + s * 0.5; bwg.add(bw);
   }
-  const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.017, 8, 24, Math.PI), black); mouth.rotation.z = Math.PI; mouth.position.set(0, by - 0.0, onFace(R, R, R, 0, -0.04, 0.008)); body.add(mouth);
-  { const tex = labelTex(['CHẤT BẢO QUẢN', 'E-999 · HẠN: MÃI MÃI'], '#fff3d0', '#7a1020', 512, 160); const lb = new THREE.Mesh(new THREE.CylinderGeometry(R + 0.006, R + 0.006, 0.12, 32, 1, true, -0.85, 1.7), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7 })); lb.position.y = by - 0.13; body.add(lb); }
-  // crack overlay (drawn progressively as the jar takes hits)
+  const mouth = new THREE.Group(); onHead(body, mouth, R, R, R, by, 0, -0.005, 0.006);
+  const grin = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.017, 8, 32, Math.PI * 0.9), vinyl('#3a1250', { roughness: 0.4 })); grin.rotation.z = Math.PI + Math.PI * 0.05; mouth.add(grin);
+  for (const s of [-1, 1]) { const c = ball(vinyl('#3a1250'), 0.02, s * 0.128, -0.012, 0, 1, 0.7, 0.5); mouth.add(c); }
+  // vết nứt (vẽ dần khi trúng đòn)
   const crackCv = document.createElement('canvas'); crackCv.width = 1024; crackCv.height = 512; const crackTex = new THREE.CanvasTexture(crackCv); crackTex.colorSpace = THREE.SRGBColorSpace;
-  const crack = ball(new THREE.MeshBasicMaterial({ map: crackTex, transparent: true, depthWrite: false, opacity: 0.95 }), R + 0.004, 0, by, 0); crack.renderOrder = 4; body.add(crack);
-  // rubber-hose arms; left glove holds a cartoon bomb
+  const crack = ball(new THREE.MeshBasicMaterial({ map: crackTex, transparent: true, depthWrite: false, opacity: 0.95 }), R + 0.008, 0, by, 0); crack.renderOrder = 5; body.add(crack);
+  // tay ống cao su + găng trắng, tay trái cầm bom
   const armL = limb(body, -R + 0.02, by + 0.02, 0), armR = limb(body, R - 0.02, by + 0.02, 0);
-  for (const a of [armL, armR]) { const u = cap(0.028, 0.2, black); u.position.y = -0.12; a.add(u); a.add(ball(glove, 0.065, 0, -0.26, 0, 1.1, 1, 0.9)); }
-  const bomb = new THREE.Group(); bomb.position.set(0, -0.33, 0.04); armL.add(bomb);
-  bomb.add(ball(vinyl('#1c1c26', { roughness: 0.2 }), 0.1, 0, 0, 0)); const fuse = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.08, 6), vinyl('#c8a070')); fuse.position.set(0.04, 0.1, 0); fuse.rotation.z = -0.5; bomb.add(fuse);
-  const spark = new THREE.Object3D(); spark.position.set(0.065, 0.14, 0); bomb.add(spark);
-  const head = limb(body, 0, by + R, 0); // face is part of the jar; 'head' rocks the cork+crown
-  head.add(crown); head.add(cork); crown.position.y = 0.16; cork.position.y = 0.1;
+  for (const a of [armL, armR]) {
+    for (let k = 0; k < 6; k++) a.add(ball(rubber, 0.03, 0, -0.03 - k * 0.042, 0, 1, 0.8, 1));
+    const gl = new THREE.Group(); gl.position.y = -0.31; a.add(gl);
+    gl.add(ball(glove, 0.065, 0, 0, 0, 1.1, 1, 0.9)); gl.add(ball(glove, 0.03, 0.06, 0.03, 0.02)); const cf = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.016, 8, 20), glove); cf.rotation.x = Math.PI / 2; cf.position.y = 0.06; gl.add(cf);
+  }
+  const bomb = new THREE.Group(); bomb.position.set(0, -0.37, 0.05); armL.add(bomb);
+  bomb.add(ball(new THREE.MeshStandardMaterial({ color: '#b08040', metalness: 0.8, roughness: 0.3 }), 0.09, 0, 0, 0));
+  { const nz = mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.035, 12), new THREE.MeshStandardMaterial({ color: '#6a4a20', metalness: 0.7, roughness: 0.4 }), 0.03, 0.085, 0); nz.rotation.z = -0.4; bomb.add(nz); }
+  const fuse = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.08, 6), vinyl('#c8a070')); fuse.position.set(0.055, 0.13, 0); fuse.rotation.z = -0.6; bomb.add(fuse);
+  const spark = new THREE.Object3D(); spark.position.set(0.075, 0.165, 0); bomb.add(spark);
+  // nút bần + vương miện (đầu lắc lư)
+  const head = limb(body, 0, by + R + 0.1, 0);
+  const cork = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.085, 0.11, 24), vinyl('#b07c44', { roughness: 0.85, clearcoat: 0.05 })); cork.position.y = 0.02; head.add(cork);
+  for (let i = 0; i < 14; i++) { const a = Math.random() * Math.PI * 2; head.add(ball(vinyl('#7a5028', { roughness: 0.9 }), 0.007, Math.cos(a) * 0.095, -0.02 + Math.random() * 0.08, Math.sin(a) * 0.095)); }
+  const crown = new THREE.Group(); crown.position.y = 0.085; crown.rotation.z = 0.1; head.add(crown);
+  crown.add(new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.078, 0.045, 24, 1, true), gold));
+  for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; const sp = new THREE.Mesh(new THREE.ConeGeometry(0.024, 0.065, 8), gold); sp.position.set(Math.sin(a) * 0.08, 0.05, Math.cos(a) * 0.08); crown.add(sp); crown.add(ball(gold, 0.011, Math.sin(a) * 0.08, 0.085, Math.cos(a) * 0.08)); crown.add(ball(vinyl(i % 2 ? '#ff2a3a' : '#2ad0ff', { roughness: 0.1 }), 0.012, Math.sin(a) * 0.087, 0.002, Math.cos(a) * 0.087)); }
   const rig = { body, head, armL, armR, legL, legR, eyes };
   const toon = new Toon(root, rig, 'boss'); toon.pose = 'menace';
   toon.glassMat = glassMat; toon.liquidMat = liquidMat; toon.spark = spark; toon.mouthMesh = mouth;
@@ -188,11 +336,11 @@ export function makeChuaTe() {
   const baseUpdate = toon.update.bind(toon);
   toon.update = dt => {
     baseUpdate(dt); const t = toon.t;
-    for (const b of bubbles) { const p = (t * b.userData.sp + b.userData.ph) % 1; b.position.y = by - 0.22 + p * 0.33; b.material.opacity = 0.8 * Math.sin(p * Math.PI); }
-    surf.position.y = by + surfY + Math.sin(t * 3) * 0.008; liquidMat.emissiveIntensity = 0.6 + Math.sin(t * 2.6) * 0.15;
-    glassMat.emissiveIntensity = toon.flinch > 0.75 ? 1.4 : glassMat.emissiveIntensity * 0.8;
+    for (const b of bubbles) { const p = (t * b.userData.sp + b.userData.ph) % 1; b.position.y = by - 0.22 + p * 0.36; b.material.opacity = 0.85; }
+    swirl.rotation.y = t * 0.6; surf.position.y = by + surfY + Math.sin(t * 2) * 0.005; liquidMat.emissiveIntensity = 0.5 + Math.sin(t * 1.8) * 0.1;
+    glassMat.emissiveIntensity = toon.flinch > 0.75 ? 1.2 : glassMat.emissiveIntensity * 0.8;
     for (const e of eyes) e.scale.y = toon.flinch > 0.3 ? 0.35 : lerp(e.scale.y, 1, 0.3);
-    mouth.scale.y = toon.pose === 'laugh' ? 1.4 + Math.sin(t * 20) * 0.4 : toon.talkT > 0 ? 1 + Math.abs(Math.sin(t * 16)) * 0.9 : 1;
+    mouth.scale.y = toon.pose === 'laugh' ? 1.3 + Math.sin(t * 12) * 0.25 : toon.talkT > 0 ? 1 + Math.abs(Math.sin(t * 12)) * 0.6 : 1;
   };
   return toon;
 }
@@ -216,9 +364,9 @@ export function makeTube() {
     body.add(s); sticks.push({ s, base: s.rotation.clone(), ph: Math.random() * 6, h: 0.1 + Math.random() * 0.12 });
   }
   return { root, body, sticks, update(dt, t, energy) {
-    body.rotation.z = Math.sin(t * 34) * energy * 0.22 + Math.sin(t * 1.7) * 0.04; body.rotation.y = t * 0.25;
-    body.position.y = Math.abs(Math.sin(t * 28)) * energy * 0.06;
-    for (const k of sticks) { k.s.position.y = k.h + Math.abs(Math.sin(t * 30 + k.ph)) * energy * 0.1; k.s.rotation.z = k.base.z + Math.sin(t * 25 + k.ph) * energy * 0.2; }
+    body.rotation.z = Math.sin(t * 15) * energy * 0.12 + Math.sin(t * 1.7) * 0.04; body.rotation.y = t * 0.25;
+    body.position.y = Math.abs(Math.sin(t * 13)) * energy * 0.03;
+    for (const k of sticks) { k.s.position.y = k.h + Math.abs(Math.sin(t * 15 + k.ph)) * energy * 0.06; k.s.rotation.z = k.base.z + Math.sin(t * 12 + k.ph) * energy * 0.1; }
   } };
 }
 
