@@ -218,7 +218,7 @@ function dropGlow(m) { scene.remove(m); m.material.dispose(); }
 let pour = null;
 let bg, actors = {}, lanterns = [], rockets = [], quePool = [], flyers = [], lixiRain = [], sling = null, shards = null;
 const seedPool = [], plaques = [], shots = [];
-const stage = { name: 'loading', pray: 0, shakeEnergy: 0, camShake: 0, camPush: 0, glowBoost: 0, t: 0, tilt: { x: 0, y: 0 } };
+const stage = { name: 'loading', pray: 0, shakeEnergy: 0, camShake: 0, camPush: 0, glowBoost: 0, t: 0, tilt: { x: 0, y: 0 }, tiltRaw: { x: 0, y: 0 } };
 
 function makeActor(key, tex, z, order) {
   const m = plane(tex, 1, { anchor: 'bottom', z, order });
@@ -298,7 +298,7 @@ function launchRocket(x, y, z = -6.5, big = 1) {
 function burstFirework(p, col, big = 1) {
   vfx.play('fw', { position: p, count: Math.round(110 * big * quality.fx), colorStart: col, colorEnd: ['#ff5a1f'], scale: big });
   vfx.play('glitter', { position: p, count: Math.round(50 * big * quality.fx) });
-  const fl = glow(col[0], 3.2 * big, 0.85); fl.position.copy(p); fl.renderOrder = -7; scene.add(fl);
+  const fl = glow(col[0], 3.2 * big, 0.45); fl.position.copy(p); fl.renderOrder = -7; scene.add(fl);
   flyers.push({ kind: 'flash', m: fl, t: 0, dur: 0.55 });
   const dist = clamp((10 - p.z) / 20, 0.2, 1); A.sfx('pop', { delay: 0.05 + dist * 0.25, v: 0.6 * big });
 }
@@ -346,14 +346,16 @@ function screenOf(v) { const p = v.clone().project(camera); const r = canvas.get
 function updateStage(dt) {
   stage.t += dt; const t = stage.t, k = 1 - Math.exp(-dt * 6);
   // camera: gentle parallax from pointer/tilt + push-in + shake
-  const tx = stage.tilt.x * 0.25, ty = stage.tilt.y * 0.18;
+  const still = screen === 'pour' || screen === 'shake', ks = 1 - Math.exp(-dt * 1.8);
+  stage.tilt.x = lerp(stage.tilt.x, still ? 0 : stage.tiltRaw.x, ks); stage.tilt.y = lerp(stage.tilt.y, still ? 0 : stage.tiltRaw.y, ks);
+  const tx = stage.tilt.x * 0.14, ty = stage.tilt.y * 0.1;
   stage.camShake *= Math.exp(-dt * 9);
   const sh = stage.camShake * stage.camShake, ns = (a, b) => Math.sin(t * a) * 0.6 + Math.sin(t * b) * 0.4;
   const pushTarget = stage.name === 'pray' ? 0.9 * stage.pray : stage.name === 'shake' ? 0.6 : 0;
   stage.camPush = lerp(stage.camPush, pushTarget, k * 0.5);
-  camera.position.set(lerp(camera.position.x, tx, k) + ns(47, 83) * sh * 0.18, lerp(camera.position.y, ty, k) + ns(59, 71) * sh * 0.18, CAM_Z - stage.camPush);
+  camera.position.set(lerp(camera.position.x, tx, k) + ns(23, 41) * sh * 0.07, lerp(camera.position.y, ty, k) + ns(29, 37) * sh * 0.07, CAM_Z - stage.camPush);
   camera.lookAt(camera.position.x * 0.4, camera.position.y * 0.4, 0);
-  camera.rotation.z = Math.sin(t * 0.3) * 0.006 + ns(37, 61) * sh * 0.012;
+  camera.rotation.z = Math.sin(t * 0.3) * 0.003 + ns(19, 31) * sh * 0.004;
   if (bg) { bg.position.x = -tx * 0.6; bg.position.y = -ty * 0.6; }
   stage.sky.material.opacity = 0.14 + Math.sin(t * 0.7) * 0.04 + stage.glowBoost * 0.2;
   stage.glowBoost *= Math.exp(-dt * 2);
@@ -417,7 +419,7 @@ function updateStage(dt) {
   // flyers: projectiles, flashes, the drawn stick
   for (let i = flyers.length - 1; i >= 0; i--) {
     const f = flyers[i]; f.t += dt; const e = Math.min(1, f.t / f.dur);
-    if (f.kind === 'flash') { f.m.material.opacity = 0.85 * (1 - e); f.m.scale.setScalar(f.m.scale.x * (1 + dt * 1.5)); if (e >= 1) { dropGlow(f.m); flyers.splice(i, 1); } continue; }
+    if (f.kind === 'flash') { f.m.material.opacity = 0.45 * (1 - e) * (1 - e); f.m.scale.setScalar(f.m.scale.x * (1 + dt * 1.5)); if (e >= 1) { dropGlow(f.m); flyers.splice(i, 1); } continue; }
     if (f.kind === 'que') {
       const ee = e * e; f.m.position.lerpVectors(f.from, f.to, ee); f.m.position.y += Math.sin(e * Math.PI) * 0.6;
       f.m.rotation.z = f.spin * e * 6; f.m.scale.setScalar(f.size);
@@ -443,7 +445,7 @@ function lixiShower(n = 10) {
   let c = 0;
   for (const l of lixiRain) { if (l.on || c >= n) continue; c++; l.on = true; l.m.visible = true; l.m.position.set(rnd(-view.halfW, view.halfW), view.halfH + rnd(0.2, 2.5), rnd(-1, 1.5)); l.vx = rnd(-0.4, 0.4); l.vy = rnd(-1, 0.5); l.vr = rnd(-3, 3); l.m.rotation.set(0, 0, rnd(-1, 1)); }
 }
-function flash(strength = 0.9) { const f = $('flash'); f.style.transition = 'none'; f.style.opacity = strength; requestAnimationFrame(() => { f.style.transition = 'opacity .6s ease-out'; f.style.opacity = 0; }); }
+function flash(strength = 0.9) { const f = $('flash'); f.style.transition = 'opacity .12s ease-out'; f.style.opacity = Math.min(0.3, strength * 0.35); setTimeout(() => { f.style.transition = 'opacity .7s ease-out'; f.style.opacity = 0; }, 130); }
 
 // ---------------------------------------------------------------- game state & logic ticking
 const ctx = { tick: 0, now: 0 };
@@ -557,8 +559,9 @@ addEventListener('devicemotion', e => {
   const mag = Math.hypot(a.x || 0, a.y || 0, a.z || 0), d = Math.abs(mag - lastMag); lastMag = mag;
   const now = performance.now(); if (d > 6 && now - lastShakeAt > 70) { lastShakeAt = now; shakeInput(clamp(d * 0.7, 4, L.config.shakeMaxPower)); }
 });
-addEventListener('deviceorientation', e => { if (e.gamma == null) return; stage.tilt.x = clamp(e.gamma / 30, -1, 1); stage.tilt.y = clamp((e.beta - 50) / 40, -1, 1); });
-addEventListener('pointermove', e => { if (e.pointerType !== 'mouse') return; stage.tilt.x = (e.clientX / innerWidth - 0.5) * 2; stage.tilt.y = -(e.clientY / innerHeight - 0.5) * 2; });
+const dz = (v, d) => Math.abs(v) < d ? 0 : v - Math.sign(v) * d;
+addEventListener('deviceorientation', e => { if (e.gamma == null) return; stage.tiltRaw.x = clamp(dz(e.gamma, 4) / 35, -1, 1); stage.tiltRaw.y = clamp(dz((e.beta ?? 60) - 60, 6) / 45, -1, 1); });
+addEventListener('pointermove', e => { if (e.pointerType !== 'mouse') return; stage.tiltRaw.x = (e.clientX / innerWidth - 0.5) * 2; stage.tiltRaw.y = -(e.clientY / innerHeight - 0.5) * 2; });
 let swipeLast = null;
 $('shake-zone').addEventListener('pointerdown', e => { swipeLast = { x: e.clientX, y: e.clientY, d: 0 }; shakeInput(10); });
 $('shake-zone').addEventListener('pointermove', e => { if (!swipeLast) return; swipeLast.d += Math.hypot(e.clientX - swipeLast.x, e.clientY - swipeLast.y); swipeLast.x = e.clientX; swipeLast.y = e.clientY; if (swipeLast.d > 60) { swipeLast.d = 0; shakeInput(6); } });
@@ -574,7 +577,7 @@ ENTER.shake = () => {
 };
 function onLogicEvent(e) {
   if (e.kind === 'rattle') {
-    stage.shakeEnergy = clamp(stage.shakeEnergy + e.power / 12, 0, 1.4); stage.camShake = Math.max(stage.camShake, e.power / 40);
+    stage.shakeEnergy = clamp(stage.shakeEnergy + e.power / 12, 0, 1.4); stage.camShake = Math.max(stage.camShake, Math.min(0.5, e.power / 90));
     $('shake-bar').style.width = e.meter + '%'; A.sfx('clack', { p: e.meter / 100 }); buzz(15);
     const tube = actors.tube; vfx.play('sparkle', { position: [tube.position.x, tube.position.y + tube.scale.y * 0.85, 1.4], count: 5 });
     if (e.meter > 40 && !stage.giuc1) { stage.giuc1 = 1; A.voice('cd-giuc1'); }
@@ -592,7 +595,7 @@ function drawStick() {
   const tube = actors.tube, q = quePool[0];
   q.visible = true; q.material.opacity = 1;
   const from = new THREE.Vector3(tube.position.x, tube.position.y + tube.scale.y * 0.9, 1.6);
-  stage.camShake = 1.2; buzz([30, 40, 80]); A.sfx('whoosh'); flash(0.35); A.voice('cd-roi', 'auto', { force: true });
+  stage.camShake = 0.7; buzz([30, 40, 80]); A.sfx('whoosh'); flash(0.35); A.voice('cd-roi', 'auto', { force: true });
   vfx.play('ring', { position: from, count: 2 }); vfx.play('glitter', { position: from, count: 80 });
   const muc = current.gold ? 'gold' : C.tuoi[current.giap].que[current.topic][current.v].muc;
   flyers.push({ kind: 'drawn', m: q, from, to: new THREE.Vector3(0, 0.3, 6.2), t: 0, dur: 1.15, done: () => {
@@ -666,9 +669,9 @@ function updatePour(dt) {
   if (screen !== 'pour') return;
   let target;
   if (pourDrag) target = pourDrag.t ?? pourDrag.t0;
-  else if (gyroLive && gammaNow != null) target = clamp((gammaNow - (gamma0 ?? 0)) / 40, 0, 1);
+  else if (gyroLive && gammaNow != null) target = clamp(dz(gammaNow - (gamma0 ?? 0), 3) / 40, 0, 1);
   else target = pourKey;
-  pourTilt = lerp(pourTilt, target, 1 - Math.exp(-dt * 12));
+  pourTilt = lerp(pourTilt, target, 1 - Math.exp(-dt * (pourDrag ? 12 : 6)));
   pour.update(dt, pourTilt);
 }
 ENTER.reveal = () => { vfx.play('sparkle', { position: [0, 1, 1], count: 60 }); };
@@ -839,7 +842,7 @@ function impact(s) {
 }
 function onHit(e) {
   const b = actors.boss, bt = b.userData.toon, p = pendingImpact ? pendingImpact.clone() : new THREE.Vector3(b.position.x, b.position.y + b.scale.y * 0.5, 0); pendingImpact = null;
-  bt.hit(); bt.setCracks(Math.min(5, Math.floor(gs.hits / 3))); stage.camShake = Math.min(1.2, 0.35 + e.combo * 0.04); stage.freeze = 0.07;
+  bt.hit(); bt.setCracks(Math.min(5, Math.floor(gs.hits / 3))); stage.camShake = Math.min(0.6, 0.25 + e.combo * 0.02);
   vfx.play('impact', { position: p, count: 30 }); vfx.play('ring', { position: p, count: 1 }); vfx.play('goo', { position: p, count: 10 });
   if (e.combo % 5 === 0) { vfx.play('glitter', { position: p, count: 50 }); A.sfx('coin'); }
   A.sfx('hit', { combo: e.combo }); buzz(12);
@@ -876,7 +879,7 @@ function endAttack() {
   (function count(now) { const e = Math.min(1, (now - t0) / 1200), ee = 1 - Math.pow(1 - e, 3); num.textContent = `-${Math.round(dealt * 100 * ee).toLocaleString('vi-VN')} HP`; updateHp(lerp(from, to, ee)); if (e < 1) requestAnimationFrame(count); })(t0);
   setTimeout(() => {
     const ba = actors.boss;
-    if (ending) { const c = new THREE.Vector3(ba.position.x, ba.position.y + ba.scale.y * 0.45, ba.position.z + 0.3); shards.spawn(c, 46, ['#dff4ff', '#ffffff', '#b98bff', '#8dff4a'], 5.5); vfx.play('goo', { position: c, count: 40 }); A.sfx('glass'); A.sfx('glass', { delay: 0.12 }); flash(0.7); stage.camShake = 1.3; ba.userData.tgt = { ...ba.userData.cur, o: 0 }; }
+    if (ending) { const c = new THREE.Vector3(ba.position.x, ba.position.y + ba.scale.y * 0.45, ba.position.z + 0.3); shards.spawn(c, 46, ['#dff4ff', '#ffffff', '#b98bff', '#8dff4a'], 5.5); vfx.play('goo', { position: c, count: 40 }); A.sfx('glass'); A.sfx('glass', { delay: 0.12 }); flash(0.7); stage.camShake = 0.8; ba.userData.tgt = { ...ba.userData.cur, o: 0 }; }
     else { ba.userData.tgt = { ...ba.userData.cur, fy: 1.6, fh: 0.2, o: 0 }; A.sfx('whoosh'); }
   }, 1300);
   setTimeout(() => { end.classList.remove('show'); if (screen === 'attack') show('hub'); }, 2400);
@@ -1119,17 +1122,17 @@ let lastT = performance.now(), frames = 0, fps = 60, fpsT = lastT, ambientT = 2,
 const PANEL_SCREENS = ['form', 'topic', 'book', 'ss', 'share'];
 function adaptQuality() {
   if (screen === 'cam' || document.hidden) return;
-  if (fps < 42) quality.lowT++; else quality.lowT = Math.max(0, quality.lowT - 1);
-  if (quality.lowT >= 2 && quality.dpr > 1) { quality.dpr = 1; quality.fx = 0.55; renderer.setPixelRatio(1); vfx.get('motes')?.stop(); quality.lowT = 0; }
+  if (fps < 52) quality.lowT++; else quality.lowT = Math.max(0, quality.lowT - 1);
+  if (quality.lowT >= 2 && quality.dpr > 1) { quality.dpr = Math.max(1, quality.dpr - 0.25); renderer.setPixelRatio(quality.dpr); if (quality.dpr === 1) { quality.fx = 0.55; vfx.get('motes')?.stop(); } quality.lowT = 0; }
 }
 function frame(now) {
   let dt = Math.min(0.05, (now - lastT) / 1000); lastT = now; frames++; if (now - fpsT > 1000) { fps = frames; frames = 0; fpsT = now; adaptQuality(); }
   if (stage.freeze > 0) { stage.freeze -= dt; dt *= 0.05; }
   const covered = PANEL_SCREENS.includes(screen); halfFrame = !halfFrame;
-  if (screen !== 'cam' && !(covered && halfFrame)) { if (covered) dt *= 2;
+  if (screen !== 'cam' && !(covered && halfFrame && quality.fx < 1)) { if (covered && quality.fx < 1) dt *= 2;
     stepLogic(dt * 1000); updatePray(dt); updatePour(dt); updateAttackHud();
     ambientT -= dt;
-    if (ambientT <= 0 && ['title', 'reveal', 'ly', 'hub', 'ssres'].includes(screen)) { launchRocket(rnd(-2.4, 2.4), rnd(2.6, 5), rnd(-7.5, -5.5), rnd(0.8, 1.1)); ambientT = rnd(1.4, 3.2); }
+    if (ambientT <= 0 && ['title', 'reveal', 'ly', 'hub', 'ssres'].includes(screen)) { launchRocket(rnd(-2.4, 2.4), rnd(2.6, 5), rnd(-7.5, -5.5), rnd(0.8, 1.1)); ambientT = rnd(2.4, 4.6); }
     updateStage(dt); renderer.render(scene, camera);
   }
   requestAnimationFrame(frame);
