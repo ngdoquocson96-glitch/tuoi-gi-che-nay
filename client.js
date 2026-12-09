@@ -322,6 +322,7 @@ function fireworkShow(n = 3, big = 1) {
 }
 
 function resize() {
+  if (screen === 'reveal') fitTho();
   const w = innerWidth, h = innerHeight; const cw = Math.min(w, Math.round(h * 0.66));
   canvas.style.width = cw + 'px'; canvas.style.height = h + 'px'; canvas.style.left = Math.round((w - cw) / 2) + 'px';
   renderer.setPixelRatio(quality.dpr); renderer.setSize(cw, h, false); post.setSize(Math.round(cw * quality.dpr), Math.round(h * quality.dpr));
@@ -647,6 +648,12 @@ function revealFortune(repeat) {
   if (!me || norm(me.name) !== norm(r.name) || me.year !== r.year) me = profileOf(r.name, r.birthYear ?? r.year, r.early);
   if (repeat) fireworkShow(2);
   show('reveal');
+  fitTho();
+}
+// câu thơ luôn nằm gọn 1 dòng: chữ to quá thì thu nhỏ vừa khung
+function fitTho() {
+  const box = $('que-tho'); box.style.fontSize = '';
+  requestAnimationFrame(() => { const w = box.clientWidth; if (!w) return; const k = Math.min(1, ...[...box.children].map(p => w / p.scrollWidth)); if (k < 1) box.style.fontSize = (parseFloat(getComputedStyle(box).fontSize) * k * 0.97).toFixed(1) + 'px'; });
 }
 let hhIdx = 0;
 function showHH() { const h = C.hoihh[hhIdx % C.hoihh.length]; $('hh-q').textContent = `“${h.hoi}”`; $('hh-a').textContent = h.dap; }
